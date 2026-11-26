@@ -6,11 +6,311 @@ using System.Text.Json;
 
 namespace WinUi3_Minecraft_Launcher
 {
+    /// <summary>
+    /// 全局路径入口：把原来写死的 C: 换成系统盘盘符，目录结构保持 X:\WML\WML（配置）、X:\WML\Java（Java）不变。
+    /// 系统盘盘符会记忆在 %LocalAppData%\WML\systemdrive.txt 里，下次直接复用。
+    /// </summary>
+    public static class AppPaths
+    {
+        private const string MemoryFileFolder = "WML";
+        private const string MemoryFileName = "systemdrive.txt";
+
+        // 老版本目录，仅用于「迁移配置」和「兼容扫描」
+        internal const string LegacyConfigDir = @"C:\WML\WML";
+        internal const string LegacyJavaDir = @"C:\WML\Java";
+
+        private static readonly object Lock = new();
+        private static string? _systemDrive;
+
+        /// <summary>系统盘盘符，形如 "C:"（带冒号，不带反斜杠）。</summary>
+        public static string SystemDrive
+        {
+            get
+            {
+                lock (Lock)
+                {
+                    if (string.IsNullOrEmpty(_systemDrive))
+                        _systemDrive = ResolveSystemDrive();
+                    return _systemDrive;
+                }
+            }
+        }
+
+        // 目录结构跟以前一模一样，只是把写死的 C: 换成系统盘盘符
+        public static string Root => SystemDrive + @"\WML";                        // X:\WML
+        public static string ConfigDir => Path.Combine(Root, "WML");               // X:\WML\WML
+        public static string ConfigPath => Path.Combine(ConfigDir, "Config.ini");
+        public static string StatePath => Path.Combine(ConfigDir, "Config.json");
+        public static string JavaDir => Path.Combine(Root, "Java");                // X:\WML\Java
+        public static string BackgroundPath => Path.Combine(ConfigDir, "background.jpg");
+
+        public static string LegacyConfigDirPath => LegacyConfigDir;
+        public static string LegacyJavaDirPath => LegacyJavaDir;
+        public static string LegacyBackgroundPath => Path.Combine(LegacyConfigDir, "background.jpg");
+
+        /// <summary>
+        /// 系统盘不是 C 盘时：把老位置 C:\WML\WML 下的配置/背景图复制到新盘符再读取。
+        /// 系统盘本来就是 C 盘 —— 新老位置相同，直接返回，不做任何多余操作。
+        /// 复制是幂等的：目标已存在就跳过，不会覆盖你在新位置里改过的内容。
+        /// </summary>
+        public static void MigrateLegacy()
+        {
+            try
+            {
+                // 系统盘就是 C：ConfigDir 与老目录完全相同，直接读，不搬
+                if (string.Equals(Path.GetFullPath(ConfigDir), Path.GetFullPath(LegacyConfigDir), StringComparison.OrdinalIgnoreCase))
+                    return;
+
+                if (!Directory.Exists(LegacyConfigDir))
+                    return;
+
+                // 新位置已经有配置了，说明之前搬过/已经在用，不再动它
+                if (File.Exists(ConfigPath))
+                {
+                    FixLegacyPathsInConfig();
+                    return;
+                }
+
+                Directory.CreateDirectory(ConfigDir);
+
+                foreach (var name in new[] { "Config.ini", "Config.json", "background.jpg" })
+                {
+                    var src = Path.Combine(LegacyConfigDir, name);
+                    if (!File.Exists(src)) continue;
+
+                    var dst = Path.Combine(ConfigDir, name);
+                    if (!File.Exists(dst)) File.Copy(src, dst, false);
+                }
+
+                // 配置里记着的背景图还是老 C 盘路径，顺手改到新位置，否则换盘后背景会丢
+                FixLegacyPathsInConfig();
+            }
+            catch { }
+        }
+
+        /// <summary>把 Config.ini 里残留的 C:\WML\WML 路径替换成当前新位置。</summary>
+        private static void FixLegacyPathsInConfig()
+        {
+            try
+            {
+                if (!File.Exists(ConfigPath)) return;
+
+                var lines = File.ReadAllLines(ConfigPath);
+                bool changed = false;
+
+                for (int i = 0; i < lines.Length; i++)
+                {
+                    if (!lines[i].Contains(LegacyConfigDir, StringComparison.OrdinalIgnoreCase)) continue;
+
+                    lines[i] = lines[i].Replace(LegacyConfigDir, ConfigDir, StringComparison.OrdinalIgnoreCase);
+                    changed = true;
+                }
+
+                if (changed) File.WriteAllLines(ConfigPath, lines);
+            }
+            catch { }
+        }
+
+        private static string ResolveSystemDrive()
+        {
+            var saved = ReadSavedDrive();
+            string? envDrive = null;
+            string? winDrive = null;
+
+            try { envDrive = Normalize(Environment.GetEnvironmentVariable("SystemDrive")); } catch { }
+            try
+            {
+                var winDir = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+                if (!string.IsNullOrEmpty(winDir)) winDrive = Normalize(Path.GetPathRoot(winDir));
+            }
+            catch { }
+
+            // 记忆的盘符里确实装着 Windows（真的是系统盘），就继续用它，保证路径不飘
+            if (IsValidDrive(saved) && HasWindowsFolder(saved!))
+                return Remember(saved!);
+
+            // 否则重新判定：环境变量 → Windows 目录 → 记忆 → C:
+            foreach (var d in new[] { envDrive, winDrive, saved, "C:" })
+            {
+                if (IsValidDrive(d))
+                    return Remember(d!);
+            }
+
+            return Remember("C:");
+        }
+
+        private static string Remember(string drive)
+        {
+            try
+            {
+                var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), MemoryFileFolder);
+                Directory.CreateDirectory(dir);
+
+                var file = Path.Combine(dir, MemoryFileName);
+                var old = File.Exists(file) ? File.ReadAllText(file).Trim() : "";
+                if (!string.Equals(old, drive, StringComparison.OrdinalIgnoreCase))
+                    File.WriteAllText(file, drive);
+            }
+            catch { }
+            return drive;
+        }
+
+        private static string? ReadSavedDrive()
+        {
+            try
+            {
+                var file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), MemoryFileFolder, MemoryFileName);
+                if (!File.Exists(file)) return null;
+
+                var txt = File.ReadAllText(file).Trim();
+                return txt.Length == 0 ? null : Normalize(txt);
+            }
+            catch { return null; }
+        }
+
+        /// <summary>把 "c:\" / "C:/" / "c:" 统一成 "C:"；不合法返回 null。</summary>
+        private static string? Normalize(string? drive)
+        {
+            if (string.IsNullOrWhiteSpace(drive)) return null;
+
+            var d = drive.Trim().Trim('"');
+            if (d.Length >= 1 && d.Contains(':'))
+            {
+                var letter = d[0];
+                if (char.IsLetter(letter)) return char.ToUpperInvariant(letter) + ":";
+            }
+
+            // "Windows" 这种相对路径不管，直接判废
+            return null;
+        }
+
+        private static bool IsValidDrive(string? drive)
+        {
+            if (string.IsNullOrEmpty(drive) || drive.Length != 2 || drive[1] != ':' || !char.IsLetter(drive[0]))
+                return false;
+
+            try { return Directory.Exists(drive + @"\"); }
+            catch { return false; }
+        }
+
+        private static bool HasWindowsFolder(string drive)
+        {
+            try { return Directory.Exists(drive + @"\Windows"); }
+            catch { return false; }
+        }
+    }
+
+    /// <summary>
+
+    /// 藏在注册表里的功能开关：HKLM\SOFTWARE\WML，值类型 REG_DWORD，0 = 禁用，1 = 启用。
+
+    /// 这些开关只用于内测 / 开发，界面上不暴露任何入口；注册表读不到一律按 0 处理。
+
+    /// </summary>
+
+    public static class FeatureFlags
+
+    {
+
+        public const string RegistryPath = @"SOFTWARE\WML";
+
+
+
+        /// <summary>1 = 下载功能被禁用（顶部「下载」入口直接隐藏，Page2 也进不去）。</summary>
+
+        public static bool DisableDownload => Read("DisableDownload");
+
+
+
+        /// <summary>1 = 整合包渠道被禁用（Modrinth 整合包搜索不可用）。</summary>
+
+        public static bool DisableModrinthPack => Read("DisableModrinthPack");
+
+
+
+        /// <summary>1 = 启用新版「更多」页：左侧导航 + 百宝箱（开发调试用）。</summary>
+
+        public static bool DisableNewMorePage => Read("DisableNewMorePage");
+
+
+
+        /// <summary>读一个 DWORD 开关，只有明确等于 1 才算启用。</summary>
+
+        public static bool Read(string valueName)
+
+        {
+
+            try
+
+            {
+
+                using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(RegistryPath);
+
+                if (key == null) return false;
+
+
+
+                var raw = key.GetValue(valueName);
+
+                if (raw == null) return false;
+
+
+
+                return raw switch
+
+                {
+
+                    int i => i == 1,
+
+                    long l => l == 1,
+
+                    string str => int.TryParse(str, out var n) && n == 1,
+
+                    _ => false
+
+                };
+
+            }
+
+            catch { return false; }
+
+        }
+
+
+
+        /// <summary>给百宝箱看的开关快照。</summary>
+
+        public static string Snapshot()
+
+        {
+
+            return $"DisableDownload = {Bool(DisableDownload)}\n" +
+
+                   $"DisableModrinthPack = {Bool(DisableModrinthPack)}\n" +
+
+                   $"DisableNewMorePage = {Bool(DisableNewMorePage)}";
+
+        }
+
+
+
+        private static string Bool(bool v) => v ? "1（启用）" : "0（禁用）";
+
+    }
+
+
+
     public static class ConfigService
     {
-        private static readonly string ConfigDir = @"C:\WML\WML";
-        private static readonly string ConfigPath = Path.Combine(ConfigDir, "Config.ini");
-        private static readonly string StatePath = Path.Combine(ConfigDir, "Config.json");
+        private static readonly string ConfigDir = AppPaths.ConfigDir;
+        private static readonly string ConfigPath = AppPaths.ConfigPath;
+        private static readonly string StatePath = AppPaths.StatePath;
+
+        static ConfigService()
+        {
+            // 系统盘可能不是 C 盘：先把老位置的配置搬过来
+            AppPaths.MigrateLegacy();
+        }
 
         private static readonly JsonSerializerOptions JsonOpts = new() { WriteIndented = true };
 
@@ -64,6 +364,10 @@ namespace WinUi3_Minecraft_Launcher
                         case "AutoSetChinese": config.AutoSetChinese = bool.Parse(val); break;
                         case "CacheFolder": config.CacheFolder = val; break;
                         case "AllowAnonData": config.AllowAnonData = bool.Parse(val); break;
+                        case "EulaAccepted": config.EulaAccepted = bool.Parse(val); break;
+                        case "ThemeColorIndex": config.ThemeColorIndex = int.Parse(val); break;
+                        case "BackgroundImagePath": config.BackgroundImagePath = val; break;
+                        case "BackgroundImageOpacity": config.BackgroundImageOpacity = double.Parse(val); break;
                         case "AccountType": config.AccountType = Enum.Parse<AccountType>(val); break;
                         case "AccountUsername": config.AccountUsername = val; break;
                         case "AccountUuid": config.AccountUuid = val; break;
@@ -118,6 +422,10 @@ namespace WinUi3_Minecraft_Launcher
                     $"AutoSetChinese={config.AutoSetChinese}",
                     $"CacheFolder={config.CacheFolder}",
                     $"AllowAnonData={config.AllowAnonData}",
+                    $"EulaAccepted={config.EulaAccepted}",
+                    $"ThemeColorIndex={config.ThemeColorIndex}",
+                    $"BackgroundImagePath={config.BackgroundImagePath}",
+                    $"BackgroundImageOpacity={config.BackgroundImageOpacity}",
                     "",
                     "[Account]",
                     $"AccountType={config.AccountType}",

@@ -8,171 +8,243 @@
     mc:Ignorable="d"
     Background="Transparent">
 
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalAlignment="Stretch">
-        <StackPanel Spacing="20" MaxWidth="1000" Padding="0,0,20,20">
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
 
-            <!-- 指南面板 -->
-            <Expander HorizontalAlignment="Stretch" IsExpanded="True" Background="#10FFFFFF">
-                <Expander.Header>
-                    <TextBlock Text="指南" FontSize="16" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Margin="0,10,0,10"/>
-                </Expander.Header>
-                <StackPanel Spacing="8" Margin="0,0,0,10">
+        <!-- 左侧导航：只有 HKLM\SOFTWARE\WML 里 DisableNewMorePage=1 时才显示（开发用） -->
+        <Border x:Name="MoreNavRail" Grid.Column="0" Width="180" Visibility="Collapsed"
+                Background="{ThemeResource LayerFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
+                BorderThickness="0,0,1,0" Padding="12,20,12,20">
+            <StackPanel Spacing="6">
+                <TextBlock Text="更多" FontSize="18" FontWeight="Bold" Margin="8,0,0,12"
+                           Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                <Button x:Name="MoreNavItem" Content="指南 / 百科 / 快速访问" Click="MoreNavItem_Click"
+                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                        Background="#10FFFFFF" BorderThickness="0" CornerRadius="6" Padding="12,8"
+                        Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                <Button x:Name="TreasureNavItem" Content="百宝箱" Click="TreasureNavItem_Click"
+                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                        Background="Transparent" BorderThickness="0" CornerRadius="6" Padding="12,8"
+                        Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+            </StackPanel>
+        </Border>
 
-                    <Button HorizontalAlignment="Stretch" Padding="12" Background="Transparent" BorderThickness="0" Click="OpenUrl_Click" Tag="https://zh.minecraft.wiki/w/%E6%95%99%E7%A8%8B">
-                        <Grid ColumnSpacing="15">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <FontIcon Grid.Column="0" Glyph="&#xE82D;" FontSize="24" Foreground="#55FF55" VerticalAlignment="Center"/>
-                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                <TextBlock Text="Minecraft 教程" FontSize="15" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-                                <TextBlock Text="由社区编写的 Minecraft 教程" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="0,2,0,0"/>
-                            </StackPanel>
-                            <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"/>
-                        </Grid>
-                    </Button>
+        <ScrollViewer x:Name="MoreContentScroll" Grid.Column="1" VerticalScrollBarVisibility="Auto" HorizontalAlignment="Stretch">
+            <StackPanel Spacing="20" MaxWidth="1000" Padding="0,0,20,20">
 
+                <!-- 指南面板 -->
+                <Expander HorizontalAlignment="Stretch" IsExpanded="True" Background="#10FFFFFF">
+                    <Expander.Header>
+                        <TextBlock Text="指南" FontSize="16" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Margin="0,10,0,10"/>
+                    </Expander.Header>
+                    <StackPanel Spacing="8" Margin="0,0,0,10">
+
+                        <Button HorizontalAlignment="Stretch" Padding="12" Background="Transparent" BorderThickness="0" Click="OpenUrl_Click" Tag="https://zh.minecraft.wiki/w/%E6%95%99%E7%A8%8B">
+                            <Grid ColumnSpacing="15">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <FontIcon Grid.Column="0" Glyph="&#xE82D;" FontSize="24" Foreground="#55FF55" VerticalAlignment="Center"/>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                    <TextBlock Text="Minecraft 教程" FontSize="15" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                    <TextBlock Text="由社区编写的 Minecraft 教程" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="0,2,0,0"/>
+                                </StackPanel>
+                                <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"/>
+                            </Grid>
+                        </Button>
+
+                    </StackPanel>
+                </Expander>
+
+                <!-- 百科面板 -->
+                <Expander HorizontalAlignment="Stretch" IsExpanded="True" Background="#10FFFFFF">
+                    <Expander.Header>
+                        <TextBlock Text="百科" FontSize="16" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Margin="0,10,0,10"/>
+                    </Expander.Header>
+                    <StackPanel Spacing="8" Margin="0,0,0,10">
+
+                        <Button HorizontalAlignment="Stretch" Padding="12" Background="Transparent" BorderThickness="0" Click="OpenUrl_Click" Tag="https://www.mcmod.cn/">
+                            <Grid ColumnSpacing="15">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <FontIcon Grid.Column="0" Glyph="&#xE7FC;" FontSize="24" Foreground="#E81123" VerticalAlignment="Center"/>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                    <TextBlock Text="MC 百科" FontSize="15" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                    <TextBlock Text="MC 百科：包含大量 Minecraft Mod 信息的中文百科" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="0,2,0,0"/>
+                                </StackPanel>
+                                <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"/>
+                            </Grid>
+                        </Button>
+
+                        <Button HorizontalAlignment="Stretch" Padding="12" Background="Transparent" BorderThickness="0" Click="OpenUrl_Click" Tag="https://zh.minecraft.wiki/">
+                            <Grid ColumnSpacing="15">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <FontIcon Grid.Column="0" Glyph="&#xE82D;" FontSize="24" Foreground="#55FF55" VerticalAlignment="Center"/>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                    <TextBlock Text="原版百科" FontSize="15" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                    <TextBlock Text="Minecraft Wiki：包含原版游戏过程中所需大多数知识的中文百科" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="0,2,0,0"/>
+                                </StackPanel>
+                                <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"/>
+                            </Grid>
+                        </Button>
+
+                        <Button HorizontalAlignment="Stretch" Padding="12" Background="Transparent" BorderThickness="0" Click="OpenUrl_Click" Tag="https://mineplugin.org/">
+                            <Grid ColumnSpacing="15">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <FontIcon Grid.Column="0" Glyph="&#xE774;" FontSize="24" Foreground="#FF8C00" VerticalAlignment="Center"/>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                    <TextBlock Text="插件百科" FontSize="15" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                    <TextBlock Text="Plugin Wiki：包含服务端、服务器插件知识的中文百科" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="0,2,0,0"/>
+                                </StackPanel>
+                                <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"/>
+                            </Grid>
+                        </Button>
+
+                    </StackPanel>
+                </Expander>
+
+                <!-- 快速访问面板 -->
+                <Expander HorizontalAlignment="Stretch" IsExpanded="True" Background="#10FFFFFF">
+                    <Expander.Header>
+                        <TextBlock Text="快速访问" FontSize="16" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Margin="0,10,0,10"/>
+                    </Expander.Header>
+                    <StackPanel Spacing="8" Margin="0,0,0,10">
+
+                        <!-- Modrinth -->
+                        <Button HorizontalAlignment="Stretch" Padding="12" Background="Transparent" BorderThickness="0" Click="OpenUrl_Click" Tag="https://modrinth.com/">
+                            <Grid ColumnSpacing="15">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <FontIcon Grid.Column="0" Glyph="&#xE128;" FontSize="24" Foreground="#1BD96A" VerticalAlignment="Center"/>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                    <TextBlock Text="Modrinth" FontSize="15" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                    <TextBlock Text="开源、现代的 Minecraft 模组与资源下载站" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="0,2,0,0"/>
+                                </StackPanel>
+                                <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"/>
+                            </Grid>
+                        </Button>
+
+                        <!-- CurseForge -->
+                        <Button HorizontalAlignment="Stretch" Padding="12" Background="Transparent" BorderThickness="0" Click="OpenUrl_Click" Tag="https://www.curseforge.com/minecraft">
+                            <Grid ColumnSpacing="15">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <FontIcon Grid.Column="0" Glyph="&#xE128;" FontSize="24" Foreground="#F16436" VerticalAlignment="Center"/>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                    <TextBlock Text="CurseForge" FontSize="15" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                    <TextBlock Text="全球最大的 Minecraft 模组、整合包与资源社区" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="0,2,0,0"/>
+                                </StackPanel>
+                                <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"/>
+                            </Grid>
+                        </Button>
+
+                        <!-- 🚨 新增：MCIM 镜像 -->
+                        <Button HorizontalAlignment="Stretch" Padding="12" Background="Transparent" BorderThickness="0" Click="OpenUrl_Click" Tag="https://mod.mcimirror.top/">
+                            <Grid ColumnSpacing="15">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <FontIcon Grid.Column="0" Glyph="&#xE753;" FontSize="24" Foreground="#0078D4" VerticalAlignment="Center"/>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                    <TextBlock Text="MCIM 镜像源" FontSize="15" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                    <TextBlock Text="国内加速访问 Modrinth 与 CurseForge 的镜像站" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="0,2,0,0"/>
+                                </StackPanel>
+                                <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"/>
+                            </Grid>
+                        </Button>
+
+                        <!-- 🚨 新增：BMCLAPI -->
+                        <Button HorizontalAlignment="Stretch" Padding="12" Background="Transparent" BorderThickness="0" Click="OpenUrl_Click" Tag="https://bmclapi2.bangbang93.com/">
+                            <Grid ColumnSpacing="15">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <FontIcon Grid.Column="0" Glyph="&#xE753;" FontSize="24" Foreground="#FF8C00" VerticalAlignment="Center"/>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                    <TextBlock Text="BMCLAPI 镜像" FontSize="15" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                    <TextBlock Text="国内老牌 Mojang API 镜像，提供原版文件极速下载" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="0,2,0,0"/>
+                                </StackPanel>
+                                <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"/>
+                            </Grid>
+                        </Button>
+
+                    </StackPanel>
+                </Expander>
+
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- 百宝箱：开发调试面板，同样只在 DisableNewMorePage=1 时可达 -->
+        <ScrollViewer x:Name="TreasurePanel" Grid.Column="1" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="18" MaxWidth="1000" Padding="0,0,20,20">
+
+                <StackPanel Spacing="6">
+                    <TextBlock Text="百宝箱" FontSize="24" FontWeight="Bold" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                    <TextBlock Text="开发调试专用。普通用户的「更多」页没有这个入口，只有 HKLM\SOFTWARE\WML\DisableNewMorePage = 1 时才会出现。"
+                               FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                 </StackPanel>
-            </Expander>
 
-            <!-- 百科面板 -->
-            <Expander HorizontalAlignment="Stretch" IsExpanded="True" Background="#10FFFFFF">
-                <Expander.Header>
-                    <TextBlock Text="百科" FontSize="16" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Margin="0,10,0,10"/>
-                </Expander.Header>
-                <StackPanel Spacing="8" Margin="0,0,0,10">
+                <Expander HorizontalAlignment="Stretch" IsExpanded="True" Background="#10FFFFFF">
+                    <Expander.Header>
+                        <TextBlock Text="功能开关（HKLM\SOFTWARE\WML）" FontSize="16" FontWeight="SemiBold" Margin="0,10,0,10"
+                                   Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                    </Expander.Header>
+                    <StackPanel Spacing="10" Margin="0,0,0,12">
+                        <TextBlock x:Name="FlagStatusText" Text="读取中…" FontFamily="Consolas" FontSize="13" TextWrapping="Wrap"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button Content="重新读取开关" Click="ReloadFlags_Click"/>
+                            <Button Content="打开注册表编辑器" Click="OpenRegistry_Click"/>
+                        </StackPanel>
+                        <TextBlock Text="0 = 禁用，1 = 启用；改完注册表后点「重新读取开关」就能看到最新状态（部分开关需要重启启动器才生效）。"
+                                   FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                    </StackPanel>
+                </Expander>
 
-                    <Button HorizontalAlignment="Stretch" Padding="12" Background="Transparent" BorderThickness="0" Click="OpenUrl_Click" Tag="https://www.mcmod.cn/">
-                        <Grid ColumnSpacing="15">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <FontIcon Grid.Column="0" Glyph="&#xE7FC;" FontSize="24" Foreground="#E81123" VerticalAlignment="Center"/>
-                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                <TextBlock Text="MC 百科" FontSize="15" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-                                <TextBlock Text="MC 百科：包含大量 Minecraft Mod 信息的中文百科" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="0,2,0,0"/>
-                            </StackPanel>
-                            <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"/>
-                        </Grid>
-                    </Button>
+                <Expander HorizontalAlignment="Stretch" IsExpanded="True" Background="#10FFFFFF">
+                    <Expander.Header>
+                        <TextBlock Text="目录直达" FontSize="16" FontWeight="SemiBold" Margin="0,10,0,10"
+                                   Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                    </Expander.Header>
+                    <StackPanel Spacing="8" Margin="0,0,0,12">
+                        <Button Content="打开 WML 目录" Click="OpenWmlDir_Click" HorizontalAlignment="Stretch" Padding="12,8"
+                                Background="Transparent" BorderThickness="0"/>
+                        <Button Content="打开当前游戏目录（.minecraft）" Click="OpenMcDir_Click" HorizontalAlignment="Stretch" Padding="12,8"
+                                Background="Transparent" BorderThickness="0"/>
+                        <Button Content="打开更新缓存目录" Click="OpenUpdateCache_Click" HorizontalAlignment="Stretch" Padding="12,8"
+                                Background="Transparent" BorderThickness="0"/>
+                    </StackPanel>
+                </Expander>
 
-                    <Button HorizontalAlignment="Stretch" Padding="12" Background="Transparent" BorderThickness="0" Click="OpenUrl_Click" Tag="https://zh.minecraft.wiki/">
-                        <Grid ColumnSpacing="15">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <FontIcon Grid.Column="0" Glyph="&#xE82D;" FontSize="24" Foreground="#55FF55" VerticalAlignment="Center"/>
-                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                <TextBlock Text="原版百科" FontSize="15" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-                                <TextBlock Text="Minecraft Wiki：包含原版游戏过程中所需大多数知识的中文百科" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="0,2,0,0"/>
-                            </StackPanel>
-                            <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"/>
-                        </Grid>
-                    </Button>
+            </StackPanel>
+        </ScrollViewer>
 
-                    <Button HorizontalAlignment="Stretch" Padding="12" Background="Transparent" BorderThickness="0" Click="OpenUrl_Click" Tag="https://mineplugin.org/">
-                        <Grid ColumnSpacing="15">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <FontIcon Grid.Column="0" Glyph="&#xE774;" FontSize="24" Foreground="#FF8C00" VerticalAlignment="Center"/>
-                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                <TextBlock Text="插件百科" FontSize="15" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-                                <TextBlock Text="Plugin Wiki：包含服务端、服务器插件知识的中文百科" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="0,2,0,0"/>
-                            </StackPanel>
-                            <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"/>
-                        </Grid>
-                    </Button>
-
-                </StackPanel>
-            </Expander>
-
-            <!-- 快速访问面板 -->
-            <Expander HorizontalAlignment="Stretch" IsExpanded="True" Background="#10FFFFFF">
-                <Expander.Header>
-                    <TextBlock Text="快速访问" FontSize="16" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" Margin="0,10,0,10"/>
-                </Expander.Header>
-                <StackPanel Spacing="8" Margin="0,0,0,10">
-
-                    <!-- Modrinth -->
-                    <Button HorizontalAlignment="Stretch" Padding="12" Background="Transparent" BorderThickness="0" Click="OpenUrl_Click" Tag="https://modrinth.com/">
-                        <Grid ColumnSpacing="15">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <FontIcon Grid.Column="0" Glyph="&#xE128;" FontSize="24" Foreground="#1BD96A" VerticalAlignment="Center"/>
-                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                <TextBlock Text="Modrinth" FontSize="15" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-                                <TextBlock Text="开源、现代的 Minecraft 模组与资源下载站" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="0,2,0,0"/>
-                            </StackPanel>
-                            <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"/>
-                        </Grid>
-                    </Button>
-
-                    <!-- CurseForge -->
-                    <Button HorizontalAlignment="Stretch" Padding="12" Background="Transparent" BorderThickness="0" Click="OpenUrl_Click" Tag="https://www.curseforge.com/minecraft">
-                        <Grid ColumnSpacing="15">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <FontIcon Grid.Column="0" Glyph="&#xE128;" FontSize="24" Foreground="#F16436" VerticalAlignment="Center"/>
-                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                <TextBlock Text="CurseForge" FontSize="15" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-                                <TextBlock Text="全球最大的 Minecraft 模组、整合包与资源社区" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="0,2,0,0"/>
-                            </StackPanel>
-                            <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"/>
-                        </Grid>
-                    </Button>
-
-                    <!-- 🚨 新增：MCIM 镜像 -->
-                    <Button HorizontalAlignment="Stretch" Padding="12" Background="Transparent" BorderThickness="0" Click="OpenUrl_Click" Tag="https://mod.mcimirror.top/">
-                        <Grid ColumnSpacing="15">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <FontIcon Grid.Column="0" Glyph="&#xE753;" FontSize="24" Foreground="#0078D4" VerticalAlignment="Center"/>
-                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                <TextBlock Text="MCIM 镜像源" FontSize="15" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-                                <TextBlock Text="国内加速访问 Modrinth 与 CurseForge 的镜像站" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="0,2,0,0"/>
-                            </StackPanel>
-                            <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"/>
-                        </Grid>
-                    </Button>
-
-                    <!-- 🚨 新增：BMCLAPI -->
-                    <Button HorizontalAlignment="Stretch" Padding="12" Background="Transparent" BorderThickness="0" Click="OpenUrl_Click" Tag="https://bmclapi2.bangbang93.com/">
-                        <Grid ColumnSpacing="15">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <FontIcon Grid.Column="0" Glyph="&#xE753;" FontSize="24" Foreground="#FF8C00" VerticalAlignment="Center"/>
-                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                <TextBlock Text="BMCLAPI 镜像" FontSize="15" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-                                <TextBlock Text="国内老牌 Mojang API 镜像，提供原版文件极速下载" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="0,2,0,0"/>
-                            </StackPanel>
-                            <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"/>
-                        </Grid>
-                    </Button>
-
-                </StackPanel>
-            </Expander>
-
-        </StackPanel>
-    </ScrollViewer>
+    </Grid>
 </Page>

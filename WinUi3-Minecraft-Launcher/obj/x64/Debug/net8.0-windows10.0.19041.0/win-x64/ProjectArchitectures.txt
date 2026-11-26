@@ -1,1 +1,0 @@
-C:\VS\WML\WinUi3-Minecraft-Launcher\WinUi3-Minecraft-Launcher\WinUi3-Minecraft-Launcher.csproj;x64

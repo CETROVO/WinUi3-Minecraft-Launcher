@@ -1,4 +1,3 @@
-using CmlLib.Core;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using System;
@@ -187,46 +186,24 @@ namespace WinUi3_Minecraft_Launcher
                     return;
                 }
 
-                var minecraftPath = new MinecraftPath(_currentMinecraftPath);
-                var launcher = new MinecraftLauncher(minecraftPath);
-                var realVersions = await launcher.GetAllVersionsAsync();
+                // 🚨 启动页只读本地，不联网、也不经过 CmlLib：
+                // 走 CmlLib 的 GetAllVersionsAsync() 时会去解析 .minecraft\versions\version_manifest_v2.json，
+                // 只要那个文件被 PCL/HMCL 之类的进程占着写权限，就会整个抛 "being used by another process"，
+                // 列表直接空白。这里改成纯文件系统扫描。
+                var localVersions = await Task.Run(() => ScanLocalVersions(versionsDir));
 
-                var validVersions = realVersions.Where(v =>
-                {
-                    var vDir = Path.Combine(versionsDir, v.Name);
-                    var jsonFile = Path.Combine(vDir, v.Name + ".json");
-                    var jarFile = Path.Combine(vDir, v.Name + ".jar");
-                    return File.Exists(jsonFile) && File.Exists(jarFile);
-                }).ToList();
-
-                if (!validVersions.Any())
+                if (localVersions.Count == 0)
                 {
                     ShowVersionEmptyHint("📭 没有找到任何完整的已安装版本");
                     return;
                 }
 
                 // 🚨 智能过滤：找出所有被用作“底包依赖”的原版版本
-                var parentVersionsUsed = new HashSet<string>();
-                foreach (var v in validVersions)
-                {
-                    try
-                    {
-                        var jsonFile = Path.Combine(versionsDir, v.Name, v.Name + ".json");
-                        if (File.Exists(jsonFile))
-                        {
-                            var json = JsonDocument.Parse(File.ReadAllText(jsonFile));
-                            if (json.RootElement.TryGetProperty("inheritsFrom", out var inherit))
-                            {
-                                var parentName = inherit.GetString();
-                                if (!string.IsNullOrEmpty(parentName)) parentVersionsUsed.Add(parentName);
-                            }
-                        }
-                    }
-                    catch { }
-                }
+                var parentVersionsUsed = new HashSet<string>(
+                    localVersions.Where(v => !string.IsNullOrEmpty(v.Parent)).Select(v => v.Parent!));
 
                 // 🚨 执行过滤
-                var displayVersions = validVersions.Where(v =>
+                var displayVersions = localVersions.Where(v =>
                 {
                     // 如果它是某个版本的底包
                     if (parentVersionsUsed.Contains(v.Name))
@@ -244,7 +221,7 @@ namespace WinUi3_Minecraft_Launcher
                     return true;
                 }).ToList();
 
-                if (!displayVersions.Any())
+                if (displayVersions.Count == 0)
                 {
                     ShowVersionEmptyHint("📭 没有找到任何完整的已安装版本");
                     return;
@@ -285,6 +262,74 @@ namespace WinUi3_Minecraft_Launcher
             }
         }
 
+        private sealed class LocalVersion
+        {
+            public string Name = "";
+            public string? Parent;
+            public string? ReleaseTime;
+        }
+
+        /// <summary>
+        /// 纯本地扫描 versions 目录：xxx.json 存在，并且「有 jar」或「inheritsFrom 指向别的版本」才算可用。
+        /// 完全不联网、不碰 CmlLib，所以不会再被别的进程锁住 manifest 拖崩。
+        /// </summary>
+        private static List<LocalVersion> ScanLocalVersions(string versionsDir)
+        {
+            var list = new List<LocalVersion>();
+
+            string[] dirs;
+            try { dirs = Directory.GetDirectories(versionsDir); }
+            catch { return list; }
+
+            foreach (var dir in dirs)
+            {
+                var name = Path.GetFileName(dir);
+                var jsonFile = Path.Combine(dir, name + ".json");
+                if (!File.Exists(jsonFile)) continue;
+
+                string json;
+                try { json = ReadAllTextShared(jsonFile); }
+                catch { continue; }   // 被别的进程锁着就先跳过这个版本，不影响整页
+
+                if (string.IsNullOrWhiteSpace(json)) continue;
+
+                string? parent = null;
+                string? releaseTime = null;
+
+                try
+                {
+                    using var doc = JsonDocument.Parse(json);
+                    if (doc.RootElement.TryGetProperty("inheritsFrom", out var inherit))
+                        parent = inherit.GetString();
+                    if (doc.RootElement.TryGetProperty("releaseTime", out var rt))
+                        releaseTime = rt.GetString();
+                }
+                catch { continue; }   // json 写坏了就当这个版本不存在
+
+                bool hasJar = File.Exists(Path.Combine(dir, name + ".jar"));
+                if (!hasJar && string.IsNullOrEmpty(parent)) continue;   // 没 jar 又不继承 = 安装不完整
+
+                list.Add(new LocalVersion { Name = name, Parent = parent, ReleaseTime = releaseTime });
+            }
+
+            // 新的排前面：优先 releaseTime（ISO 时间字符串可直接比较），没有就按名字倒序
+            list.Sort((a, b) =>
+            {
+                var cmp = string.CompareOrdinal(b.ReleaseTime ?? "", a.ReleaseTime ?? "");
+                return cmp != 0 ? cmp : string.CompareOrdinal(b.Name, a.Name);
+            });
+
+            return list;
+        }
+
+        /// <summary>以「允许其他进程同时读写」的方式打开文件，绕开 sharing violation。</summary>
+        private static string ReadAllTextShared(string path)
+        {
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var sr = new StreamReader(fs);
+            return sr.ReadToEnd();
+        }
+
         private async Task ShowDialogAsync(string title, string message)
         {
             if (this.XamlRoot == null) return;
@@ -307,6 +352,9 @@ namespace WinUi3_Minecraft_Launcher
                 LauncherState.CurrentVersionName = ver.Id;
                 LauncherState.CurrentMinecraftPath = _currentMinecraftPath;
                 SaveConfig();
+
+                // 左上角「当前版本」跟着刷新
+                (App.MainWindow as MainWindow)?.UpdateVersionDisplay();
             }
         }
 
@@ -318,9 +366,9 @@ namespace WinUi3_Minecraft_Launcher
             }
         }
 
-        private async void AddVersion_Click(object sender, RoutedEventArgs e)
+        private void AddVersion_Click(object sender, RoutedEventArgs e)
         {
-            await Task.CompletedTask;
+            this.Frame?.Navigate(typeof(Page2));
         }
 
         private async void SwitchFolder_Click(object sender, RoutedEventArgs e)

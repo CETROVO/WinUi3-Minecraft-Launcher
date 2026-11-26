@@ -2,6 +2,8 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Navigation;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -11,6 +13,11 @@ using System.Reflection;
 using System.Text.Json;
 using System.Threading.Tasks;
 using System.Diagnostics;
+using System.Runtime.InteropServices.WindowsRuntime;
+using Windows.Graphics.Imaging;
+using Windows.Storage;
+using Windows.Storage.Pickers;
+using Windows.UI;
 
 namespace WinUi3_Minecraft_Launcher
 {
@@ -22,6 +29,11 @@ namespace WinUi3_Minecraft_Launcher
         private DispatcherTimer _memoryTimer;
         private bool _isUpdatingMemoryUI = false;
         private static readonly HttpClient Http = new HttpClient();
+
+        // 更新下载相关
+        private string _pendingUpdateUrl = "";
+        private string _pendingUpdateTag = "";
+        private bool _isDownloadingUpdate = false;
 
         public Page3()
         {
@@ -36,11 +48,14 @@ namespace WinUi3_Minecraft_Launcher
         protected override void OnNavigatedTo(NavigationEventArgs e)
         {
             base.OnNavigatedTo(e);
+
+            // 每次进来重新加载，二次进入时控件赋值不会反向触发保存
+            _isLoaded = false;
             _config = ConfigService.Load();
             LoadConfigToUI();
             _isLoaded = true;
 
-            SettingsNavList.ItemsSource = new List<string> { "启动", "更新", "其他" };
+            SettingsNavList.ItemsSource = new List<string> { "启动", "更新", "个性化", "其他" };
             SettingsNavList.SelectedIndex = 0;
 
             _memoryTimer.Start();
@@ -48,6 +63,10 @@ namespace WinUi3_Minecraft_Launcher
             // 初始化时显示当前状态
             UpdateStatusText.Text = "WML 正在初始化...";
             UpdateStatusText.Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.LightGray);
+
+            DownloadUpdateButton.Visibility = Visibility.Collapsed;
+            UpdateProgressBar.Visibility = Visibility.Collapsed;
+            UpdateProgressBar.Value = 0;
         }
 
         protected override void OnNavigatedFrom(NavigationEventArgs e)
@@ -62,6 +81,7 @@ namespace WinUi3_Minecraft_Launcher
             {
                 StartupPanel.Visibility = category == "启动" ? Visibility.Visible : Visibility.Collapsed;
                 UpdatePanel.Visibility = category == "更新" ? Visibility.Visible : Visibility.Collapsed;
+                PersonalizationPanel.Visibility = category == "个性化" ? Visibility.Visible : Visibility.Collapsed;
                 OtherPanel.Visibility = category == "其他" ? Visibility.Visible : Visibility.Collapsed;
             }
         }
@@ -99,6 +119,14 @@ namespace WinUi3_Minecraft_Launcher
             CommunitySourceComboBox.SelectedIndex = _config.CommunitySource;
             FileNameFormatComboBox.SelectedIndex = _config.FileNameFormat;
             ModManageStyleComboBox.SelectedIndex = _config.ModManageStyle;
+            // --- 个性化面板 ---
+            ThemeColorComboBox.Items.Clear();
+            foreach (var name in MainWindow.ThemeColorNames) ThemeColorComboBox.Items.Add(name);
+            ThemeColorComboBox.SelectedIndex = Math.Clamp(_config.ThemeColorIndex, 0, MainWindow.ThemeColorNames.Length - 1);
+            BackgroundOpacitySlider.Value = _config.BackgroundImageOpacity <= 0 ? 0.45 : _config.BackgroundImageOpacity;
+            UpdateThemePreview();
+            RefreshBackgroundPreview();
+
             ShowReleaseUpdateCheckBox.IsChecked = _config.ShowReleaseUpdate;
             ShowSnapshotUpdateCheckBox.IsChecked = _config.ShowSnapshotUpdate;
             AutoSetChineseCheckBox.IsChecked = _config.AutoSetChinese;
@@ -112,6 +140,17 @@ namespace WinUi3_Minecraft_Launcher
         private void SaveConfig()
         {
             if (!_isLoaded) return;
+
+            // 自动内存：把实时算出来的值写进配置，MainWindow 启动时拿到的就是对的
+            if (_config.AutoMemory)
+            {
+                double total = MemoryAllocator.GetTotalPhysicalMemoryGB();
+                double avail = MemoryAllocator.GetAvailablePhysicalMemoryGB();
+                double used = Math.Max(0, total - avail);
+                double allocated = Math.Clamp(total - 1.0 - used, 1.0, 8.0);
+                _config.MaxRamMb = Math.Clamp((int)(Math.Round(allocated * 1024 / 512.0) * 512), 1024, 8192);
+            }
+
             _config.AutoIsolation = _config.IsolationMode == 1;
             _config.VersionIsolation = _config.IsolationMode == 0;
             ConfigService.Save(_config);
@@ -228,6 +267,14 @@ namespace WinUi3_Minecraft_Launcher
         {
             CheckUpdateButton.IsEnabled = false;
 
+            DownloadUpdateButton.Visibility = Visibility.Collapsed;
+            DownloadUpdateButton.IsEnabled = true;
+            DownloadUpdateButton.Content = "下载更新";
+            UpdateProgressBar.Visibility = Visibility.Collapsed;
+            UpdateProgressBar.Value = 0;
+            _pendingUpdateUrl = "";
+            _pendingUpdateTag = "";
+
             UpdateStatusText.Text = "正在检查更新...";
             UpdateStatusText.Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.LightGray);
             ReleaseNotesScrollViewer.Visibility = Visibility.Collapsed;
@@ -300,6 +347,9 @@ namespace WinUi3_Minecraft_Launcher
 
                     if (!string.IsNullOrEmpty(downloadUrl))
                     {
+                        _pendingUpdateUrl = downloadUrl;
+                        _pendingUpdateTag = latestTag;
+
                         if (!isManual)
                         {
                             UpdateStatusText.Text = $"发现新版本 {latestTag}，正在后台自动下载...";
@@ -307,19 +357,12 @@ namespace WinUi3_Minecraft_Launcher
                         }
                         else
                         {
-                            var dialog = new ContentDialog
-                            {
-                                Title = "发现新版本",
-                                Content = new TextBlock { Text = $"最新版本：{latestTag}\n当前版本：v{currentVersion}\n\n是否立即下载？下载完成后将在您关闭启动器时自动安装。", TextWrapping = TextWrapping.Wrap },
-                                PrimaryButtonText = "立即下载",
-                                CloseButtonText = "稍后",
-                                XamlRoot = this.XamlRoot
-                            };
-
-                            if (await dialog.ShowAsync() == ContentDialogResult.Primary)
-                            {
-                                await AutoDownloadUpdateAsync(downloadUrl, latestTag);
-                            }
+                            // 手动检查：不弹对话框，只在下面亮出「下载更新」按钮
+                            UpdateStatusText.Text = $"发现新版本 WML {latestTag}（当前 v{currentVersion}），点“下载更新”获取安装包";
+                            UpdateStatusText.Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Orange);
+                            DownloadUpdateButton.Visibility = Visibility.Visible;
+                            DownloadUpdateButton.IsEnabled = true;
+                            DownloadUpdateButton.Content = "下载更新";
                         }
                     }
                     else
@@ -362,35 +405,355 @@ namespace WinUi3_Minecraft_Launcher
             return latestTag.Replace("v", "") != currentVersion;
         }
 
+        // 启动后的静默自动下载
         private async Task AutoDownloadUpdateAsync(string url, string version)
         {
+            await DownloadUpdateAsync(url, version, false);
+        }
+
+        // 「下载更新」按钮
+        private async void DownloadUpdate_Click(object sender, RoutedEventArgs e)
+        {
+            if (_isDownloadingUpdate) return;
+
+            if (string.IsNullOrEmpty(_pendingUpdateUrl))
+            {
+                await ShowMsg("下载更新", "还没有可用的更新地址，请先点「立即检查更新」。");
+                return;
+            }
+
+            await DownloadUpdateAsync(_pendingUpdateUrl, _pendingUpdateTag, true);
+        }
+
+        /// <summary>
+        /// 流式下载更新包：边下边写盘、边报进度。
+        /// reportProgress=false 用于启动后的静默自动下载，不动进度条。
+        /// </summary>
+        private async Task DownloadUpdateAsync(string url, string version, bool reportProgress)
+        {
+            if (_isDownloadingUpdate || string.IsNullOrEmpty(url)) return;
+
+            _isDownloadingUpdate = true;
+            string? tempFile = null;
+
             try
             {
+                CheckUpdateButton.IsEnabled = false;
+                DownloadUpdateButton.IsEnabled = false;
+                DownloadUpdateButton.Content = "下载中...";
+
+                if (reportProgress)
+                {
+                    UpdateProgressBar.IsIndeterminate = true;
+                    UpdateProgressBar.Visibility = Visibility.Visible;
+                }
+
                 string updateDir = Path.Combine(Path.GetTempPath(), "WML-Update");
                 Directory.CreateDirectory(updateDir);
 
-                string fileName = $"WML_Setup_{version}.exe";
-                string savePath = Path.Combine(updateDir, fileName);
+                string safeVersion = string.IsNullOrEmpty(version) ? "latest" : version.Replace("/", "_").Replace("\\", "_");
+                string savePath = Path.Combine(updateDir, $"WML_Setup_{safeVersion}.exe");
+                tempFile = savePath + ".part";
 
-                var bytes = await Http.GetByteArrayAsync(url);
-                await File.WriteAllBytesAsync(savePath, bytes);
+                using (var resp = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead))
+                {
+                    resp.EnsureSuccessStatusCode();
+                    long total = resp.Content.Headers.ContentLength ?? -1;
+
+                    using var src = await resp.Content.ReadAsStreamAsync();
+                    using var dst = new FileStream(tempFile, FileMode.Create, FileAccess.Write, FileShare.None, 81920, true);
+
+                    byte[] buffer = new byte[81920];
+                    long received = 0;
+                    long lastReceived = 0;
+                    long lastMs = 0;
+                    var sw = Stopwatch.StartNew();
+                    int read;
+
+                    while ((read = await src.ReadAsync(buffer, 0, buffer.Length)) > 0)
+                    {
+                        await dst.WriteAsync(buffer, 0, read);
+                        received += read;
+
+                        long nowMs = sw.ElapsedMilliseconds;
+                        if (reportProgress && nowMs - lastMs >= 400)
+                        {
+                            double speed = (received - lastReceived) / Math.Max(0.001, (nowMs - lastMs) / 1000.0);
+
+                            if (total > 0)
+                            {
+                                double pct = Math.Clamp(received * 100.0 / total, 0, 100);
+                                UpdateProgressBar.IsIndeterminate = false;
+                                UpdateProgressBar.Value = pct;
+                                UpdateStatusText.Text = $"正在下载更新 {pct:F1}%（{FormatSize(received)} / {FormatSize(total)}，{FormatSize((long)speed)}/s）";
+                            }
+                            else
+                            {
+                                UpdateProgressBar.IsIndeterminate = true;
+                                UpdateStatusText.Text = $"正在下载更新（已下载 {FormatSize(received)}，{FormatSize((long)speed)}/s）";
+                            }
+
+                            UpdateStatusText.Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.LightGray);
+                            lastMs = nowMs;
+                            lastReceived = received;
+                        }
+                    }
+
+                    await dst.FlushAsync();
+                }
+
+                if (File.Exists(savePath)) File.Delete(savePath);
+                File.Move(tempFile!, savePath);
+                tempFile = null;
 
                 LauncherState.PendingUpdatePath = savePath;
 
-                UpdateStatusText.Text = $"新版本 {version} 已就绪，关闭启动器后将自动安装";
+                UpdateProgressBar.IsIndeterminate = false;
+                UpdateProgressBar.Value = 100;
+                if (!reportProgress) UpdateProgressBar.Visibility = Visibility.Collapsed;
+
+                UpdateStatusText.Text = $"新版本 {version} 已下载完成（{FormatSize(new FileInfo(savePath).Length)}），关闭启动器后会自动安装";
                 UpdateStatusText.Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.LightGreen);
+
+                DownloadUpdateButton.Content = "已下载";
+                DownloadUpdateButton.IsEnabled = false;
+                DownloadUpdateButton.Visibility = Visibility.Visible;
             }
             catch (Exception ex)
             {
-                UpdateStatusText.Text = $"自动下载更新失败: {ex.Message}";
+                UpdateProgressBar.Visibility = Visibility.Collapsed;
+                UpdateStatusText.Text = $"下载更新失败：{ex.Message}";
                 UpdateStatusText.Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Red);
+                DownloadUpdateButton.Content = "重试下载";
+                DownloadUpdateButton.IsEnabled = true;
+                DownloadUpdateButton.Visibility = Visibility.Visible;
+                System.Diagnostics.Debug.WriteLine(ex);
             }
+            finally
+            {
+                if (tempFile != null && File.Exists(tempFile))
+                {
+                    try { File.Delete(tempFile); } catch { }
+                }
+
+                CheckUpdateButton.IsEnabled = true;
+                _isDownloadingUpdate = false;
+            }
+        }
+
+        private static string FormatSize(long bytes)
+        {
+            if (bytes < 1024) return $"{bytes} B";
+            if (bytes < 1024L * 1024L) return $"{bytes / 1024.0:F1} KB";
+            return $"{bytes / (1024.0 * 1024.0):F1} MB";
         }
 
         private async Task ShowMsg(string title, string content)
         {
             var dialog = new ContentDialog { Title = title, Content = new TextBlock { Text = content, TextWrapping = TextWrapping.Wrap }, CloseButtonText = "确定", XamlRoot = this.XamlRoot };
             try { await dialog.ShowAsync(); } catch { }
+        }
+
+        // ================= 个性化 =================
+        private static string BackgroundDir => AppPaths.ConfigDir;
+        private static string BackgroundPath => AppPaths.BackgroundPath;
+
+        private void ThemeColorComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!_isLoaded) return;
+
+            _config.ThemeColorIndex = ThemeColorComboBox.SelectedIndex;
+            SaveConfig();
+            UpdateThemePreview();
+            (App.MainWindow as MainWindow)?.ApplyPersonalization();
+        }
+
+        private void UpdateThemePreview()
+        {
+            int idx = Math.Clamp(_config.ThemeColorIndex, 0, MainWindow.ThemeColorNames.Length - 1);
+            var c = MainWindow.GetThemeColor(idx);
+
+            ThemePreviewBorder.Background = new SolidColorBrush(Color.FromArgb(0x33, c.R, c.G, c.B));
+            ThemePreviewText.Text = $"标题栏预览 · {MainWindow.ThemeColorNames[idx]}";
+        }
+
+        private void BackgroundOpacitySlider_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)
+        {
+            if (!_isLoaded) return;
+
+            _config.BackgroundImageOpacity = e.NewValue;
+            SaveConfig();
+
+            if (!string.IsNullOrEmpty(_config.BackgroundImagePath))
+                (App.MainWindow as MainWindow)?.ApplyBackgroundImage(_config.BackgroundImagePath, _config.BackgroundImageOpacity);
+        }
+
+        private async void ImportBackground_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                var picker = new FileOpenPicker
+                {
+                    ViewMode = PickerViewMode.Thumbnail,
+                    SuggestedStartLocation = PickerLocationId.PicturesLibrary
+                };
+                foreach (var ext in new[] { ".png", ".jpg", ".jpeg", ".bmp", ".webp", ".tif", ".tiff" })
+                    picker.FileTypeFilter.Add(ext);
+
+                if (App.MainWindow is not Window win) return;
+                WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(win));
+
+                var file = await picker.PickSingleFileAsync();
+                if (file == null) return;
+
+                ImportBackgroundButton.IsEnabled = false;
+                ImportBackgroundButton.Content = "正在裁剪...";
+
+                var saved = await CropAndSaveBackgroundAsync(file);
+                if (!string.IsNullOrEmpty(saved))
+                {
+                    _config.BackgroundImagePath = saved;
+                    if (_config.BackgroundImageOpacity <= 0) _config.BackgroundImageOpacity = 0.45;
+                    BackgroundOpacitySlider.Value = _config.BackgroundImageOpacity;
+                    SaveConfig();
+                    RefreshBackgroundPreview();
+                    (App.MainWindow as MainWindow)?.ApplyBackgroundImage(saved, _config.BackgroundImageOpacity);
+                }
+            }
+            catch (Exception ex)
+            {
+                await ShowMsg("导入背景失败", ex.Message);
+            }
+            finally
+            {
+                ImportBackgroundButton.Content = "导入背景图片";
+                ImportBackgroundButton.IsEnabled = true;
+            }
+        }
+
+        private void ClearBackground_Click(object sender, RoutedEventArgs e)
+        {
+            _config.BackgroundImagePath = "";
+            SaveConfig();
+            RefreshBackgroundPreview();
+            (App.MainWindow as MainWindow)?.ApplyBackgroundImage(null, _config.BackgroundImageOpacity);
+
+            try { if (File.Exists(BackgroundPath)) File.Delete(BackgroundPath); } catch { }
+        }
+
+        private void RefreshBackgroundPreview()
+        {
+            var path = _config.BackgroundImagePath;
+            if (!string.IsNullOrWhiteSpace(path) && File.Exists(path))
+            {
+                BackgroundPreviewImage.Source = LoadBitmap(path);
+                BackgroundPreviewImage.Visibility = Visibility.Visible;
+                BackgroundPreviewHint.Visibility = Visibility.Collapsed;
+
+                // 预览框按窗口比例伸缩，图片用 Uniform 完整显示，不再二次裁剪
+                double aspect = 16.0 / 9.0;
+                if (App.MainWindow is MainWindow mw && mw.Content is FrameworkElement fe
+                    && fe.ActualWidth > 200 && fe.ActualHeight > 200)
+                {
+                    aspect = fe.ActualWidth / fe.ActualHeight;
+                }
+
+                BackgroundPreviewBorder.Width = 520;
+                BackgroundPreviewBorder.Height = Math.Clamp(520 / aspect, 150, 380);
+            }
+            else
+            {
+                BackgroundPreviewImage.Source = null;
+                BackgroundPreviewImage.Visibility = Visibility.Collapsed;
+                BackgroundPreviewHint.Visibility = Visibility.Visible;
+                BackgroundPreviewBorder.Width = 520;
+                BackgroundPreviewBorder.Height = 220;
+            }
+        }
+
+        private static BitmapImage LoadBitmap(string path)
+        {
+            var bmp = new BitmapImage();
+            using var fs = File.OpenRead(path);
+            bmp.SetSource(fs.AsRandomAccessStream());
+            return bmp;
+        }
+
+        /// <summary>
+        /// 按当前窗口比例居中裁剪 + 缩放到 1080p 级别，输出到「系统盘\WML\WML\background.jpg」
+        /// </summary>
+        private async Task<string?> CropAndSaveBackgroundAsync(StorageFile file)
+        {
+            double aspect = 16.0 / 9.0;
+            if (App.MainWindow is MainWindow mw && mw.Content is FrameworkElement fe
+                && fe.ActualWidth > 200 && fe.ActualHeight > 200)
+            {
+                aspect = fe.ActualWidth / fe.ActualHeight;
+            }
+
+            int outHeight = 1080;
+            int outWidth = (int)Math.Round(outHeight * aspect);
+            if (outWidth > 2560)
+            {
+                outWidth = 2560;
+                outHeight = (int)Math.Round(outWidth / aspect);
+            }
+
+            using var src = await file.OpenAsync(FileAccessMode.Read);
+            var decoder = await BitmapDecoder.CreateAsync(src);
+
+            double imgW = decoder.PixelWidth;
+            double imgH = decoder.PixelHeight;
+            double cropW, cropH;
+            if (imgW / imgH > aspect) { cropH = imgH; cropW = imgH * aspect; }
+            else { cropW = imgW; cropH = imgW / aspect; }
+
+            uint cropX = (uint)Math.Max(0, Math.Round((imgW - cropW) / 2));
+            uint cropY = (uint)Math.Max(0, Math.Round((imgH - cropH) / 2));
+            uint cropWidth = (uint)Math.Max(2, Math.Round(Math.Min(cropW, imgW - cropX)));
+            uint cropHeight = (uint)Math.Max(2, Math.Round(Math.Min(cropH, imgH - cropY)));
+
+            // 第一步：只裁剪、不在这里缩放。
+            // Bounds 与 ScaledWidth 同时塞进 BitmapTransform 会触发 WIC 的
+            // WINCODEC_ERR_INSUFFICIENTBUFFER (0x88982F8C)，这正是导入失败的根因。
+            var cropTransform = new BitmapTransform
+            {
+                Bounds = new BitmapBounds { X = cropX, Y = cropY, Width = cropWidth, Height = cropHeight }
+            };
+
+            var pixels = await decoder.GetPixelDataAsync(
+                BitmapPixelFormat.Bgra8,
+                BitmapAlphaMode.Premultiplied,
+                cropTransform,
+                ExifOrientationMode.IgnoreExifOrientation,
+                ColorManagementMode.DoNotColorManage);
+
+            var data = pixels.DetachPixelData();
+
+            // 保险：有的解码器会带行对齐填充，SetPixelData 要求严格等于 宽×高×4
+            long expected = (long)cropWidth * cropHeight * 4;
+            if (data.Length < expected)
+                throw new Exception($"裁剪结果像素数据不足：{data.Length} 字节，期望 {expected} 字节");
+            if (data.Length > expected)
+                Array.Resize(ref data, (int)expected);
+
+            Directory.CreateDirectory(BackgroundDir);
+            var folder = await StorageFolder.GetFolderFromPathAsync(BackgroundDir);
+            var outFile = await folder.CreateFileAsync("background.jpg", CreationCollisionOption.ReplaceExisting);
+
+            using var dst = await outFile.OpenAsync(FileAccessMode.ReadWrite);
+            dst.Size = 0;
+
+            // 第二步：交给编码器缩放，缩到 1080p 级别
+            var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.JpegEncoderId, dst);
+            encoder.BitmapTransform.InterpolationMode = BitmapInterpolationMode.Fant;
+            encoder.BitmapTransform.ScaledWidth = (uint)outWidth;
+            encoder.BitmapTransform.ScaledHeight = (uint)outHeight;
+            encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied,
+                cropWidth, cropHeight, 96, 96, data);
+            await encoder.FlushAsync();
+
+            return outFile.Path;
         }
 
         // ================= 其他原有事件 =================

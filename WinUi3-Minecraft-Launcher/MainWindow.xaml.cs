@@ -1,5 +1,6 @@
 using Microsoft.UI;
 using Microsoft.UI.Composition.SystemBackdrops;
+using Windows.UI.ViewManagement;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -24,6 +25,7 @@ namespace WinUi3_Minecraft_Launcher
     public sealed partial class MainWindow : Window
     {
         private AppWindow? _appWindow;
+        private Color _accentColor = Color.FromArgb(255, 0, 120, 212);
         private bool _isClosed = false;
         private CancellationTokenSource? _launchCts;
         private static readonly HttpClient Http = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
@@ -36,7 +38,7 @@ namespace WinUi3_Minecraft_Launcher
         {
             this.InitializeComponent();
 
-            if (MicaController.IsSupported())
+            if (DesktopAcrylicController.IsSupported())
                 this.SystemBackdrop = new DesktopAcrylicBackdrop();
 
             this.ExtendsContentIntoTitleBar = true;
@@ -131,6 +133,8 @@ namespace WinUi3_Minecraft_Launcher
 
             LoadConfigIntoState();
             UpdateVersionDisplay();
+            ApplyPersonalization();
+            ApplyFeatureGates();
 
             AccountService.Current.PropertyChanged += (s, e) =>
             {
@@ -145,6 +149,10 @@ namespace WinUi3_Minecraft_Launcher
             UpdateAccountDisplay();
             _ = LoadAvatarAsync();
             ContentFrame.Navigate(typeof(Page1));
+
+            // 🚨 首次启动：先弹 EULA，不同意就直接退出
+            if (this.Content is FrameworkElement eulaRoot)
+                eulaRoot.Loaded += OnRootLoadedForEula;
         }
 
         private void LoadConfigIntoState()
@@ -307,7 +315,7 @@ namespace WinUi3_Minecraft_Launcher
                     if (result != null && profiles != null && profiles.Count > 0)
                     {
                         pendingApiRoot = apiRoot; pendingAccessToken = result.AccessToken; pendingClientToken = result.ClientToken; pendingProfiles = profiles;
-                        profileCombo.Items.Clear(); foreach (var p in profiles) profileCombo.Items.Add($"{p.Name} ({p.Id.Substring(0, 8)}...)");
+                        profileCombo.Items.Clear(); foreach (var p in profiles) profileCombo.Items.Add($"{p.Name} ({(p.Id.Length > 8 ? p.Id.Substring(0, 8) : p.Id)}...)");
                         profileCombo.SelectedIndex = 0; profileSelectorPanel.Visibility = Visibility.Visible; thirdPartyStatusText.Text = "⏳ 请选择角色。";
                     }
                 }
@@ -489,25 +497,268 @@ namespace WinUi3_Minecraft_Launcher
             try { await dialog.ShowAsync(); } catch { }
         }
 
+        // ================= 个性化：Windows 内置强调色 =================
+        // 索引 0 = 跟随系统；1~9 = Windows 主题色板里的内置色
+        public static readonly string[] ThemeColorNames =
+            { "跟随系统", "蓝", "青", "绿", "黄", "橙", "红", "紫", "粉", "灰" };
+
+        private static readonly Color[] ThemeColors =
+        {
+            Colors.Transparent,                 // 0 跟随系统（运行时从 UISettings 读）
+            Color.FromArgb(255, 0, 120, 212),   // 蓝 #0078D4
+            Color.FromArgb(255, 0, 153, 188),   // 青 #0099BC
+            Color.FromArgb(255, 16, 124, 16),   // 绿 #107C10
+            Color.FromArgb(255, 255, 185, 0),   // 黄 #FFB900
+            Color.FromArgb(255, 247, 99, 12),   // 橙 #F7630C
+            Color.FromArgb(255, 232, 17, 35),   // 红 #E81123
+            Color.FromArgb(255, 135, 100, 184), // 紫 #8764B8
+            Color.FromArgb(255, 234, 0, 94),    // 粉 #EA005E
+            Color.FromArgb(255, 118, 118, 118)  // 灰 #767676
+        };
+
+        public static Color GetThemeColor(int index)
+        {
+            if (index <= 0)
+            {
+                try { return new UISettings().GetColorValue(UIColorType.Accent); }
+                catch { return Color.FromArgb(255, 0, 120, 212); }
+            }
+            return ThemeColors[Math.Clamp(index, 1, ThemeColors.Length - 1)];
+        }
+
+        /// <summary>
+        /// 把个性化设置应用到窗口：标题栏整体着色，页面区域只叠一层很淡的同色。
+        /// </summary>
+        public void ApplyPersonalization()
+        {
+            if (_isClosed) return;
+
+            var cfg = ConfigService.Load();
+            var accent = GetThemeColor(cfg.ThemeColorIndex);
+
+            _accentColor = accent;
+
+            // 标题栏：整行铺半透明强调色（TitleBarTintRect 覆盖到右侧三件套下面）
+            if (TitleBarTintRect != null)
+                TitleBarTintRect.Fill = new SolidColorBrush(Color.FromArgb(0x33, accent.R, accent.G, accent.B));
+            AppTitleBar.Background = new SolidColorBrush(Colors.Transparent);
+            // 页面区域：约 7% 的同色，只在背景上"稍微有一点"
+            if (ContentTintRect != null)
+                ContentTintRect.Fill = new SolidColorBrush(Color.FromArgb(0x12, accent.R, accent.G, accent.B));
+
+            ApplyBackgroundImage(cfg.BackgroundImagePath, cfg.BackgroundImageOpacity);
+            UpdateTitleBarTheme();
+        }
+
+        /// <summary>
+        /// 设置/清除页面背景图。图片由管理页裁剪成窗口比例后再传进来。
+        /// </summary>
+        public void ApplyBackgroundImage(string? path, double opacity)
+        {
+            if (WindowBackgroundImage == null) return;
+
+            try
+            {
+                if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+                {
+                    WindowBackgroundImage.Source = null;
+                    WindowBackgroundImage.Visibility = Visibility.Collapsed;
+                    return;
+                }
+
+                var bmp = new BitmapImage();
+                using (var fs = File.OpenRead(path))
+                {
+                    bmp.SetSource(fs.AsRandomAccessStream());
+                }
+
+                WindowBackgroundImage.Source = bmp;
+                WindowBackgroundImage.Opacity = Math.Clamp(opacity <= 0 ? 0.45 : opacity, 0.05, 1.0);
+                WindowBackgroundImage.Visibility = Visibility.Visible;
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"加载背景图失败: {ex.Message}");
+                WindowBackgroundImage.Source = null;
+                WindowBackgroundImage.Visibility = Visibility.Collapsed;
+            }
+        }
+
+        /// <summary>
+        /// 隐藏功能开关（HKLM\SOFTWARE\WML）。
+        /// 注意：下载页的入口永远保留 —— DisableDownload 只锁「游戏」分类，
+        /// Java / 模组 / 资源包 / 光影包还得从这里下，整页藏掉等于把启动器废一半。
+        /// </summary>
+        private void ApplyFeatureGates()
+        {
+            try
+            {
+                DownloadNavButton.Visibility = Visibility.Visible;
+            }
+            catch { }
+        }
+
         private void UpdateTitleBarTheme()
         {
             if (_isClosed || _appWindow == null) return;
             try
             {
                 var isDarkTheme = this.Content is FrameworkElement rootElement && rootElement.ActualTheme == ElementTheme.Dark;
+
+                // 三件套的背景一律透明，露出下面那条着色矩形，保证标题栏颜色连成一片
+                _appWindow.TitleBar.ButtonBackgroundColor = Colors.Transparent;
+                _appWindow.TitleBar.ButtonInactiveBackgroundColor = Colors.Transparent;
+
+                // 悬停/按下用同一强调色加深，避免出现灰色块把标题栏截断
+                _appWindow.TitleBar.ButtonHoverBackgroundColor = Color.FromArgb(0x59, _accentColor.R, _accentColor.G, _accentColor.B);
+                _appWindow.TitleBar.ButtonPressedBackgroundColor = Color.FromArgb(0x80, _accentColor.R, _accentColor.G, _accentColor.B);
+
                 if (isDarkTheme)
                 {
                     _appWindow.TitleBar.ButtonForegroundColor = Colors.White; _appWindow.TitleBar.ButtonInactiveForegroundColor = Colors.Gray;
-                    _appWindow.TitleBar.ButtonHoverBackgroundColor = Color.FromArgb(255, 60, 60, 60); _appWindow.TitleBar.ButtonHoverForegroundColor = Colors.White;
+                    _appWindow.TitleBar.ButtonHoverForegroundColor = Colors.White;
                 }
                 else
                 {
                     _appWindow.TitleBar.ButtonForegroundColor = Colors.Black; _appWindow.TitleBar.ButtonInactiveForegroundColor = Colors.Gray;
-                    _appWindow.TitleBar.ButtonHoverBackgroundColor = Color.FromArgb(255, 230, 230, 230); _appWindow.TitleBar.ButtonHoverForegroundColor = Colors.Black;
+                    _appWindow.TitleBar.ButtonHoverForegroundColor = Colors.Black;
                 }
             }
             catch { }
         }
+
+        // ================= 首次启动：最终用户许可协议 (EULA) =================
+
+        private bool _eulaDialogShown;
+
+        private async void OnRootLoadedForEula(object sender, RoutedEventArgs e)
+        {
+            if (sender is FrameworkElement fe)
+                fe.Loaded -= OnRootLoadedForEula;
+
+            if (_eulaDialogShown) return;
+            _eulaDialogShown = true;
+
+            AppConfig cfg;
+            try { cfg = ConfigService.Load(); } catch { cfg = new AppConfig(); }
+
+            // 同意过一次就不再打扰
+            if (cfg.EulaAccepted) return;
+
+            bool accepted = await ShowEulaDialogAsync();
+
+            if (!accepted)
+            {
+                // 不同意：直接关闭启动器
+                try { this.Close(); } catch { }
+                try { Application.Current.Exit(); } catch { }
+                return;
+            }
+
+            try
+            {
+                var c = ConfigService.Load();
+                c.EulaAccepted = true;
+                ConfigService.Save(c);
+            }
+            catch { }
+        }
+
+        private async Task<bool> ShowEulaDialogAsync()
+        {
+            var text = new TextBlock
+            {
+                Text = EulaText,
+                TextWrapping = TextWrapping.Wrap,
+                IsTextSelectionEnabled = true,
+                FontSize = 13,
+                LineHeight = 21,
+                Margin = new Thickness(2, 2, 14, 2)
+            };
+
+            var scroll = new ScrollViewer
+            {
+                Content = text,
+                Height = 340,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                VerticalScrollMode = ScrollMode.Auto,
+                HorizontalScrollMode = ScrollMode.Disabled,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
+            };
+
+            var dialog = new ContentDialog
+            {
+                XamlRoot = this.Content.XamlRoot,
+                Title = "在使用WML前，请先阅读WML最终用户许可协议",
+                Content = scroll,
+                PrimaryButtonText = "同意",
+                SecondaryButtonText = "阅读完整协议",
+                CloseButtonText = "拒绝",
+                DefaultButton = ContentDialogButton.Primary
+            };
+
+            // 中间那个按钮只负责把阅读区放大，不关闭对话框
+            dialog.SecondaryButtonClick += (s, args) =>
+            {
+                args.Cancel = true;
+
+                double maxHeight = 340;
+                if (this.Content is FrameworkElement root && root.ActualHeight > 0)
+                    maxHeight = Math.Max(260, root.ActualHeight - 240);
+
+                if (scroll.Height < maxHeight - 1)
+                {
+                    scroll.Height = maxHeight;
+                    dialog.SecondaryButtonText = "收起协议";
+                }
+                else
+                {
+                    scroll.Height = 340;
+                    dialog.SecondaryButtonText = "阅读完整协议";
+                }
+            };
+
+            var result = await dialog.ShowAsync();
+            return result == ContentDialogResult.Primary;
+        }
+
+        /// <summary>协议正文（纯文本，来自 WML最终用户许可协议.rtf）。</summary>
+        private const string EulaText =
+            """
+            WML (WinUI3 Minecraft Launcher) 最终用户许可协议 (EULA)
+            最后更新日期：2026年11月26日
+            感谢您选择WML启动器！在开始探索方块世界之前，请您（以下简称“用户”）仔细阅读并充分理解本协议的全部内容。
+            您下载、安装、运行或使用本软件，即视为您已阅读、理解并同意接受本协议的所有条款。如果您不同意本协议的任何内容，请立即停止使用并删除本软件。
+            1. 开源协议与授权
+            1.1 本软件是免费、开源的软件。本软件的全部源代码均依据 GNU Affero General Public License v3.0 (AGPL-3.0) 协议进行授权。
+            1.2 您享有 AGPL-3.0 协议赋予您的一切权利，包括但不限于：运行、学习、修改本软件，以及再分发本软件（无论是免费还是商业分发）。
+            1.3 Copyleft 声明：如果您修改了本软件的源代码并进行分发，您必须以相同的 AGPL-3.0 协议公开您修改后的完整源代码，并保留原作者（WML 开发团队）的署名权。您不能将本软件的衍生作品闭源或作为专有软件发布。
+            2. 非官方声明与商标
+            2.1 本软件是一个第三方、非官方的 Minecraft 启动器。
+            2.2 本软件与 Mojang Studios、Microsoft、Fabric、Forge、NeoForge、Modrinth 及其附属机构没有任何隶属、赞助或背书关系。
+            2.3 “Minecraft”及相关标志、游戏资产是 Mojang Studios 的注册商标和版权财产。所有通过本软件下载的第三方模组、光影包、资源包，其版权归其各自的所有者所有。
+            3. 数据存储与隐私保护
+            3.1 纯本地存储：本软件无需注册账号，没有中央服务器收集您的个人隐私。
+            3.2 敏感凭证：您通过微软正版或第三方皮肤站（如 LittleSkin、Ely.by 等）登录时获取的 AccessToken、UUID 等信息，仅加密/明文存储在您本地计算机的 %LocalAppData%\WML 目录下，用于维持登录状态和启动游戏。本软件绝不会将您的凭证上传至任何第三方。
+            3.3 网络请求：在使用资源搜索、下载或启动游戏时，本软件会直接向官方 API（如 Modrinth、Mojang）、镜像源（如 MCIM）或您指定的认证服务器发送请求。请遵守对应平台的服务条款和隐私政策。
+            3.4 日志记录：为了协助排查游戏崩溃问题，本软件可能会在您的本地目录生成日志文件（如 last_crash.log），这些日志仅供您本地排错使用。
+            4. 免责声明（重要）
+            4.1 按“原样”提供：本软件按“现状”提供，不附带任何明示或暗示的担保，包括但不限于对适销性、特定用途适用性、安全性和非侵权性的担保。
+            4.2 游戏与账号风险：在任何情况下，开发者或贡献者均不对您使用本软件造成的任何直接、间接、偶然、特殊或后果性的损害负责。这包括但不限于：游戏存档丢失、模组冲突导致游戏崩溃、电脑数据损坏，以及因使用第三方认证或非官方 API 导致您的第三方账号（如微软账号、皮肤站账号）被限制或封禁等。
+            4.3 第三方组件：本软件使用了包括但不限于 CmlLib.Core、authlib-injector 等开源组件。对于这些第三方组件可能引发的技术问题或安全问题，本软件不承担连带责任。
+            4.4 第三方资源：本软件提供的模组搜索与前置自动补全功能仅作为网络请求的辅助工具。对于您下载的第三方文件可能带来的版权纠纷、恶意代码或计算机安全问题，本软件不承担任何责任。
+            5. 用户行为规范
+            您同意在使用本软件时，不进行以下行为：
+            5.1 利用本软件从事任何违反您所在国家/地区法律法规的行为。
+            5.2 修改并分发本软件时，恶意植入木马、病毒、后门程序、流氓软件或恶意扣费代码。
+            5.3 移除、隐藏或篡改本软件原作者及 AGPL-3.0 协议的版权声明。
+            5.4 在未经授权的情况下，将本软件用于商业牟利。
+            6. 协议变更
+            本软件开发者保留随时修改本协议的权利。协议修改后，将在项目 GitHub 仓库中公布。您继续使用本软件即视为接受修改后的协议。如果您不同意修改后的内容，请立即停止使用。
+            7. 联系我们
+            如果您对本协议有任何疑问，或者需要报告安全漏洞、提出功能建议，请前往本项目的 GitHub 仓库提交 Issue。
+            祝您在方块世界中探索愉快！
+            """;
 
         private void NavButton_Click(object sender, RoutedEventArgs e)
         {

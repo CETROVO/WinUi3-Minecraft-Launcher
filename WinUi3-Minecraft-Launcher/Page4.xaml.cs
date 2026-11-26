@@ -6,12 +6,19 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Net.Http;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.UI.Xaml.Navigation;
+using System.ComponentModel;
+using System.Runtime.CompilerServices;
+using Windows.Graphics.Imaging;
 
 namespace WinUi3_Minecraft_Launcher
 {
@@ -20,17 +27,23 @@ namespace WinUi3_Minecraft_Launcher
         private string _versionName = "";
         private string _minecraftPath = "";
         private string _versionDir = "";
+        private string _gameVersion = "";
 
         private readonly HttpClient Http = new HttpClient();
+        private int _packsLoadToken = 0;
 
-        private List<string> _mainCategories = new() { "设置", "模组" };
+        private List<string> _mainCategories = new() { "设置", "模组", "资源包", "光影包" };
         public ObservableCollection<ModItem> Mods { get; set; } = new();
+        public ObservableCollection<PackItem> Resourcepacks { get; set; } = new();
+        public ObservableCollection<PackItem> Shaders { get; set; } = new();
 
         public Page4()
         {
             this.InitializeComponent();
             Http.Timeout = TimeSpan.FromSeconds(15);
             Http.DefaultRequestHeaders.UserAgent.ParseAdd("WML-Launcher/1.0");
+            ResourcepackListView.ItemsSource = Resourcepacks;
+            ShaderListView.ItemsSource = Shaders;
         }
 
         protected override void OnNavigatedTo(NavigationEventArgs e)
@@ -52,6 +65,8 @@ namespace WinUi3_Minecraft_Launcher
 
             SetupPanel.Visibility = Visibility.Collapsed;
             ModsPanel.Visibility = Visibility.Collapsed;
+            ResourcepacksPanel.Visibility = Visibility.Collapsed;
+            ShaderpacksPanel.Visibility = Visibility.Collapsed;
 
             if (category == "设置")
             {
@@ -62,13 +77,22 @@ namespace WinUi3_Minecraft_Launcher
                 ModsPanel.Visibility = Visibility.Visible;
                 _ = LoadInstalledModsAsync();
             }
+            else if (category == "资源包")
+            {
+                ResourcepacksPanel.Visibility = Visibility.Visible;
+                _ = LoadPacksAsync("resourcepacks");
+            }
+            else if (category == "光影包")
+            {
+                ShaderpacksPanel.Visibility = Visibility.Visible;
+                _ = LoadPacksAsync("shaderpacks");
+            }
         }
 
         private void LoadVersionInfo()
         {
             VersionTitleText.Text = _versionName;
-            InfoVersionIdText.Text = _versionName;
-            InfoPathText.Text = _versionDir;
+            VersionPathText.Text = _versionDir;
 
             string gameVersion = "";
             string loaderInfo = "原版 (Vanilla)";
@@ -88,51 +112,82 @@ namespace WinUi3_Minecraft_Launcher
                     if (string.IsNullOrEmpty(gameVersion))
                     {
                         if (root.TryGetProperty("inheritsFrom", out var inheritProp) && inheritProp.ValueKind == JsonValueKind.String)
-                        {
                             gameVersion = inheritProp.GetString() ?? "";
-                        }
                     }
 
                     if (root.TryGetProperty("libraries", out var libs))
                     {
                         foreach (var lib in libs.EnumerateArray())
                         {
-                            if (lib.TryGetProperty("name", out var nameProp))
-                            {
-                                var libName = nameProp.GetString() ?? "";
-                                if (libName.StartsWith("net.fabricmc:fabric-loader", StringComparison.OrdinalIgnoreCase))
-                                {
-                                    var parts = libName.Split(':');
-                                    loaderInfo = parts.Length >= 3 ? $"Fabric {parts[2]}" : "Fabric";
-                                }
-                                else if (libName.StartsWith("net.minecraftforge:forge", StringComparison.OrdinalIgnoreCase))
-                                {
-                                    var parts = libName.Split(':');
-                                    loaderInfo = parts.Length >= 3 ? $"Forge {parts[2]}" : "Forge";
-                                }
-                                else if (libName.StartsWith("net.neoforged:neoforge", StringComparison.OrdinalIgnoreCase))
-                                {
-                                    var parts = libName.Split(':');
-                                    loaderInfo = parts.Length >= 3 ? $"NeoForge {parts[2]}" : "NeoForge";
-                                }
-                            }
+                            if (!lib.TryGetProperty("name", out var nameProp)) continue;
+
+                            var libName = nameProp.GetString() ?? "";
+                            var parts = libName.Split(':');
+
+                            if (libName.StartsWith("net.fabricmc:fabric-loader", StringComparison.OrdinalIgnoreCase))
+                                loaderInfo = parts.Length >= 3 ? $"Fabric {parts[2]}" : "Fabric";
+                            else if (libName.StartsWith("org.quiltmc:quilt-loader", StringComparison.OrdinalIgnoreCase))
+                                loaderInfo = parts.Length >= 3 ? $"Quilt {parts[2]}" : "Quilt";
+                            else if (libName.StartsWith("net.minecraftforge:forge", StringComparison.OrdinalIgnoreCase))
+                                loaderInfo = parts.Length >= 3 ? $"Forge {parts[2]}" : "Forge";
+                            else if (libName.StartsWith("net.neoforged:neoforge", StringComparison.OrdinalIgnoreCase))
+                                loaderInfo = parts.Length >= 3 ? $"NeoForge {parts[2]}" : "NeoForge";
+                            else if (libName.StartsWith("optifine:OptiFine", StringComparison.OrdinalIgnoreCase))
+                                loaderInfo = parts.Length >= 3 ? $"OptiFine {parts[2]}" : "OptiFine";
                         }
                     }
 
                     if (root.TryGetProperty("javaVersion", out var jv) && jv.TryGetProperty("majorVersion", out var mv))
-                    {
                         javaVersion = $"Java {mv.GetInt32()}";
-                    }
                 }
             }
             catch { }
 
             if (string.IsNullOrEmpty(gameVersion)) gameVersion = _versionName;
+            _gameVersion = gameVersion;
 
-            InfoGameVersionText.Text = gameVersion;
-            InfoLoaderText.Text = loaderInfo;
+            LoaderInfoText.Text = loaderInfo;
+            JavaInfoText.Text = javaVersion;
             VersionSubtitleText.Text = $"{gameVersion} · {loaderInfo}";
-            InfoJavaText.Text = javaVersion;
+
+            UpdateContentCounts();
+        }
+
+        /// <summary>统计模组 / 存档 / 资源包 / 光影数量（版本隔离目录优先，没有再回落到 .minecraft 根）。</summary>
+        private void UpdateContentCounts()
+        {
+            ModsCountText.Text = CountItems("mods", "*.jar").ToString();
+            SavesCountText.Text = CountDirs("saves").ToString();
+            ResourcepackCountText.Text = CountItems("resourcepacks", "*").ToString();
+            ShaderCountText.Text = CountItems("shaderpacks", "*").ToString();
+        }
+
+        private int CountItems(string sub, string pattern)
+        {
+            try
+            {
+                var dir = Path.Combine(_versionDir, sub);
+                if (!Directory.Exists(dir)) dir = Path.Combine(_minecraftPath, sub);
+                if (!Directory.Exists(dir)) return 0;
+
+                return Directory.GetFiles(dir, pattern, SearchOption.TopDirectoryOnly)
+                    .Count(f => !f.EndsWith(".txt", StringComparison.OrdinalIgnoreCase) &&
+                                !f.EndsWith(".disabled", StringComparison.OrdinalIgnoreCase));
+            }
+            catch { return 0; }
+        }
+
+        private int CountDirs(string sub)
+        {
+            try
+            {
+                var dir = Path.Combine(_versionDir, sub);
+                if (!Directory.Exists(dir)) dir = Path.Combine(_minecraftPath, sub);
+                if (!Directory.Exists(dir)) return 0;
+
+                return Directory.GetDirectories(dir).Length;
+            }
+            catch { return 0; }
         }
 
         private async Task LoadInstalledModsAsync()
@@ -269,7 +324,7 @@ namespace WinUi3_Minecraft_Launcher
                     {
                         var projectId = hits[0].GetProperty("project_id").GetString();
 
-                        string gameVer = InfoGameVersionText.Text;
+                        string gameVer = _gameVersion;
                         if (gameVer == "未知" || string.IsNullOrEmpty(gameVer)) gameVer = "";
 
                         string verUrl = $"https://api.modrinth.com/v2/project/{projectId}/version?game_versions=%5B%22{gameVer}%22%5D";
@@ -391,7 +446,7 @@ namespace WinUi3_Minecraft_Launcher
             }
         }
 
-        private void BackButton_Click(object sender, RoutedEventArgs e)
+        private void BackButton_Click(object? sender, RoutedEventArgs? e)
         {
             if (this.Frame.CanGoBack) this.Frame.GoBack();
             else this.Frame.Navigate(typeof(Page1));
@@ -402,6 +457,28 @@ namespace WinUi3_Minecraft_Launcher
             LauncherState.CurrentVersionName = _versionName;
             LauncherState.CurrentMinecraftPath = _minecraftPath;
             if (App.MainWindow is MainWindow mw) mw.TriggerLaunch();
+        }
+
+        private async void SetActive_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                var cfg = ConfigService.Load();
+                cfg.ActiveFolderPath = _minecraftPath;
+                cfg.ActiveVersionName = _versionName;
+                ConfigService.Save(cfg);
+
+                LauncherState.CurrentMinecraftPath = _minecraftPath;
+                LauncherState.CurrentVersionName = _versionName;
+
+                if (App.MainWindow is MainWindow mw) mw.UpdateVersionDisplay();
+
+                await ShowDialogAsync("已设为当前版本", $"{_versionName} 现在是启动页使用的版本。");
+            }
+            catch (Exception ex)
+            {
+                await ShowDialogAsync("设置失败", ex.Message);
+            }
         }
 
         private void OpenFolder_Click(object sender, RoutedEventArgs e)
@@ -452,11 +529,435 @@ namespace WinUi3_Minecraft_Launcher
             catch { }
         }
 
+        // ================= 资源包 / 光影包 =================
+
+        private void RefreshPacks_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is Button btn && btn.Tag is string kind) _ = LoadPacksAsync(kind);
+        }
+
+        private async Task LoadPacksAsync(string kind)
+        {
+            int token = ++_packsLoadToken;
+            bool isResourcepack = kind == "resourcepacks";
+            var list = isResourcepack ? Resourcepacks : Shaders;
+            var countText = isResourcepack ? ResourcepackListCount : ShaderListCount;
+
+            list.Clear();
+            countText.Text = "…";
+
+            string dir = Path.Combine(_versionDir, kind);
+            if (!Directory.Exists(dir)) dir = Path.Combine(_minecraftPath, kind);
+            if (!Directory.Exists(dir))
+            {
+                countText.Text = "0";
+                return;
+            }
+
+            // 1. 后台扫目录（含描述、体积）
+            var entries = await Task.Run(() =>
+            {
+                var result = new List<PackEntry>();
+                try
+                {
+                    foreach (var d in Directory.GetDirectories(dir))
+                    {
+                        var name = Path.GetFileName(d);
+                        if (name.StartsWith(".")) continue;
+                        result.Add(new PackEntry
+                        {
+                            Name = name,
+                            Path = d,
+                            IsDir = true,
+                            Size = DirSize(d),
+                            Description = ReadPackDescription(d, true) ?? "文件夹"
+                        });
+                    }
+                    foreach (var f in Directory.GetFiles(dir))
+                    {
+                        var ext = Path.GetExtension(f).ToLowerInvariant();
+                        if (ext != ".zip" && ext != ".jar") continue;
+                        result.Add(new PackEntry
+                        {
+                            Name = Path.GetFileNameWithoutExtension(f),
+                            Path = f,
+                            IsDir = false,
+                            Size = new FileInfo(f).Length,
+                            Description = ReadPackDescription(f, false) ?? ext.TrimStart('.').ToUpperInvariant() + " 压缩包"
+                        });
+                    }
+                }
+                catch { }
+                return result.OrderBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+            });
+
+            if (token != _packsLoadToken) return;
+
+            // 2. 先把条目全部铺上去（名称/描述/体积立刻可见）
+            foreach (var e in entries)
+            {
+                list.Add(new PackItem
+                {
+                    Name = e.Name,
+                    FilePath = e.Path,
+                    SizeText = FormatSize(e.Size),
+                    Description = e.Description
+                });
+            }
+            countText.Text = list.Count.ToString();
+            UpdateContentCounts();
+
+            // 3. 图标：本地 pack.png 优先，没有的走 Modrinth 图标
+            var pending = new List<(PackEntry Entry, PackItem Item)>();
+
+            foreach (var e in entries)
+            {
+                if (token != _packsLoadToken) return;
+
+                byte[]? bytes = await Task.Run(() => ReadPackIconBytes(e.Path, e.IsDir));
+                var item = list.FirstOrDefault(x => x.FilePath == e.Path);
+                if (item == null) continue;
+
+                if (bytes != null)
+                {
+                    var img = await DecodeThumbnailAsync(bytes);
+                    if (img != null)
+                    {
+                        item.ImageSource = img;
+                        continue;
+                    }
+                }
+                pending.Add((e, item));
+            }
+
+            // 4. 本地没有图标的（光影包几乎都没 pack.png），从 Modrinth 取
+            if (pending.Count > 0 && token == _packsLoadToken)
+                await FillModrinthIconsAsync(pending, token, kind == "shaderpacks");
+        }
+
+        /// <summary>
+        /// 本地包内没有图标时，用 SHA1 去 Modrinth 查项目图标；查不到再按名字搜索兜底。
+        /// 光影包（Iris/OptiFine）文件里本来就不带 pack.png，图标只存在 Modrinth 项目里。
+        /// </summary>
+        private async Task FillModrinthIconsAsync(List<(PackEntry Entry, PackItem Item)> pending, int token, bool isShader)
+        {
+            try
+            {
+                // ---- 1. 批量算 SHA1，命中版本文件拿 project_id ----
+                var hashList = new List<string>();
+                var hashToEntry = new Dictionary<string, PackEntry>(StringComparer.OrdinalIgnoreCase);
+
+                foreach (var (entry, _) in pending)
+                {
+                    if (entry.IsDir) continue;
+                    string? sha1 = await Task.Run(() => TrySha1(entry.Path));
+                    if (sha1 == null) continue;
+                    hashList.Add(sha1);
+                    hashToEntry[sha1] = entry;
+                }
+
+                var projectByPath = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+                if (hashList.Count > 0)
+                {
+                    using var content = new StringContent(
+                        JsonSerializer.Serialize(new { algorithm = "sha1", hashes = hashList }),
+                        Encoding.UTF8, "application/json");
+                    using var resp = await Http.PostAsync("https://api.modrinth.com/v2/version_files", content);
+
+                    if (resp.IsSuccessStatusCode)
+                    {
+                        var json = await resp.Content.ReadAsStringAsync();
+                        using var doc = JsonDocument.Parse(json);
+                        foreach (var prop in doc.RootElement.EnumerateObject())
+                        {
+                            if (!prop.Value.TryGetProperty("project_id", out var pid)) continue;
+                            var id = pid.GetString();
+                            if (string.IsNullOrEmpty(id)) continue;
+                            if (hashToEntry.TryGetValue(prop.Name.ToLowerInvariant(), out var entry))
+                                projectByPath[entry.Path] = id!;
+                        }
+                    }
+                }
+
+                // ---- 2. project_id -> 项目详情（icon_url / title / description）----
+                var infoById = new Dictionary<string, (string Icon, string Title, string Desc)>(StringComparer.OrdinalIgnoreCase);
+
+                if (projectByPath.Count > 0)
+                {
+                    var idsParam = Uri.EscapeDataString(JsonSerializer.Serialize(projectByPath.Values.Distinct().ToList()));
+                    using var resp = await Http.GetAsync($"https://api.modrinth.com/v2/projects?ids={idsParam}");
+
+                    if (resp.IsSuccessStatusCode)
+                    {
+                        var json = await resp.Content.ReadAsStringAsync();
+                        using var doc = JsonDocument.Parse(json);
+                        foreach (var project in doc.RootElement.EnumerateArray())
+                        {
+                            var id = project.TryGetProperty("id", out var idEl) ? idEl.GetString() : null;
+                            if (string.IsNullOrEmpty(id)) continue;
+
+                            var icon = project.TryGetProperty("icon_url", out var iEl) ? iEl.GetString() ?? "" : "";
+                            var title = project.TryGetProperty("title", out var tEl) ? tEl.GetString() ?? "" : "";
+                            var desc = project.TryGetProperty("description", out var dEl) ? dEl.GetString() ?? "" : "";
+                            infoById[id!] = (icon, title, desc);
+                        }
+                    }
+                }
+
+                // ---- 3. 回填 ----
+                foreach (var (entry, item) in pending)
+                {
+                    if (token != _packsLoadToken) return;
+
+                    if (!projectByPath.TryGetValue(entry.Path, out var pid)) continue;
+                    if (!infoById.TryGetValue(pid, out var info)) continue;
+
+                    if (!string.IsNullOrWhiteSpace(info.Title))
+                        item.Name = info.Title;
+
+                    if (!string.IsNullOrWhiteSpace(info.Desc) &&
+                        (item.Description == "文件夹" || item.Description.EndsWith("压缩包", StringComparison.Ordinal)))
+                    {
+                        var desc = Regex.Replace(info.Desc, "§.", "").Trim();
+                        item.Description = desc.Length > 80 ? desc[..80] + "…" : desc;
+                    }
+
+                    if (string.IsNullOrWhiteSpace(info.Icon)) continue;
+
+                    var img = await DownloadIconAsync(info.Icon);
+                    if (img != null && token == _packsLoadToken) item.ImageSource = img;
+                }
+
+                // ---- 4. 还没图标的，按名字搜索兜底 ----
+                var stillMissing = pending.Where(x => x.Item.ImageSource == null).ToList();
+                if (stillMissing.Count == 0) return;
+
+                var facet = isShader ? "shader" : "resourcepack";
+                var facets = Uri.EscapeDataString($"[[\"project_type:{facet}\"]]");
+
+                foreach (var (entry, item) in stillMissing)
+                {
+                    if (token != _packsLoadToken) return;
+
+                    try
+                    {
+                        var url = $"https://api.modrinth.com/v2/search?query={Uri.EscapeDataString(item.Name)}&limit=1&facets={facets}";
+                        using var resp = await Http.GetAsync(url);
+                        if (!resp.IsSuccessStatusCode) continue;
+
+                        var json = await resp.Content.ReadAsStringAsync();
+                        using var doc = JsonDocument.Parse(json);
+                        if (!doc.RootElement.TryGetProperty("hits", out var hits) || hits.GetArrayLength() == 0) continue;
+
+                        var hit = hits[0];
+                        var icon = hit.TryGetProperty("icon_url", out var iEl) ? iEl.GetString() : null;
+                        if (string.IsNullOrWhiteSpace(icon)) continue;
+
+                        var img = await DownloadIconAsync(icon!);
+                        if (img != null && token == _packsLoadToken) item.ImageSource = img;
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+        }
+
+        private async Task<ImageSource?> DownloadIconAsync(string url)
+        {
+            try
+            {
+                var bytes = await Http.GetByteArrayAsync(url);
+                return await DecodeThumbnailAsync(bytes);
+            }
+            catch { return null; }
+        }
+
+        private static string? TrySha1(string path)
+        {
+            try
+            {
+                using var fs = File.OpenRead(path);
+                using var sha = SHA1.Create();
+                return Convert.ToHexString(sha.ComputeHash(fs)).ToLowerInvariant();
+            }
+            catch { return null; }
+        }
+
+        /// <summary>把 pack.png 读成 byte[]（文件夹或压缩包都支持）。</summary>
+        private static byte[]? ReadPackIconBytes(string path, bool isDir)
+        {
+            try
+            {
+                if (isDir)
+                {
+                    var png = Path.Combine(path, "pack.png");
+                    return File.Exists(png) ? File.ReadAllBytes(png) : null;
+                }
+
+                using var zip = ZipFile.OpenRead(path);
+                var entry = zip.GetEntry("pack.png");
+                if (entry == null) return null;
+
+                using var es = entry.Open();
+                using var ms = new MemoryStream();
+                es.CopyTo(ms);
+                return ms.ToArray();
+            }
+            catch { return null; }
+        }
+
+        /// <summary>
+        /// 用 BitmapDecoder 一次性解码成 SoftwareBitmapSource。
+        /// 不走 BitmapImage 的延迟解码，避免流释放后图标变空白。
+        /// </summary>
+        private static async Task<ImageSource?> DecodeThumbnailAsync(byte[] bytes)
+        {
+            try
+            {
+                using var stream = new MemoryStream(bytes);
+                using var ras = stream.AsRandomAccessStream();
+
+                var decoder = await BitmapDecoder.CreateAsync(ras);
+                uint w = decoder.PixelWidth, h = decoder.PixelHeight;
+                if (w == 0 || h == 0) return null;
+
+                uint maxSide = Math.Max(w, h);
+                uint side = 96;
+                if (maxSide > side)
+                {
+                    double scale = (double)side / maxSide;
+                    w = Math.Max(1u, (uint)Math.Round(decoder.PixelWidth * scale));
+                    h = Math.Max(1u, (uint)Math.Round(decoder.PixelHeight * scale));
+                }
+
+                var transform = new BitmapTransform { ScaledWidth = w, ScaledHeight = h, InterpolationMode = BitmapInterpolationMode.Fant };
+                var softwareBitmap = await decoder.GetSoftwareBitmapAsync(
+                    BitmapPixelFormat.Bgra8,
+                    BitmapAlphaMode.Premultiplied,
+                    transform,
+                    ExifOrientationMode.IgnoreExifOrientation,
+                    ColorManagementMode.DoNotColorManage);
+
+                var source = new SoftwareBitmapSource();
+                await source.SetBitmapAsync(softwareBitmap);
+                return source;
+            }
+            catch { return null; }
+        }
+
+        private static long DirSize(string dir)
+        {
+            try
+            {
+                return Directory.GetFiles(dir, "*", SearchOption.AllDirectories)
+                    .Sum(f => { try { return new FileInfo(f).Length; } catch { return 0L; } });
+            }
+            catch { return 0; }
+        }
+
+        private static string FormatSize(long bytes)
+        {
+            if (bytes <= 0) return "";
+            string[] units = { "B", "KB", "MB", "GB" };
+            double v = bytes; int u = 0;
+            while (v >= 1024 && u < units.Length - 1) { v /= 1024; u++; }
+            return u == 0 ? $"{bytes} B" : $"{v:0.#} {units[u]}";
+        }
+
+        /// <summary>读 pack.mcmeta 里的 description，顺手去掉 § 颜色码。</summary>
+        private static string? ReadPackDescription(string path, bool isDir)
+        {
+            try
+            {
+                string? text = null;
+
+                if (isDir)
+                {
+                    var mcmeta = Path.Combine(path, "pack.mcmeta");
+                    if (File.Exists(mcmeta)) text = File.ReadAllText(mcmeta);
+                }
+                else
+                {
+                    using var zip = ZipFile.OpenRead(path);
+                    var entry = zip.GetEntry("pack.mcmeta");
+                    if (entry != null)
+                    {
+                        using var es = entry.Open();
+                        using var sr = new StreamReader(es);
+                        text = sr.ReadToEnd();
+                    }
+                }
+
+                if (string.IsNullOrWhiteSpace(text)) return null;
+
+                using var doc = JsonDocument.Parse(text);
+                if (!doc.RootElement.TryGetProperty("pack", out var pack)) return null;
+                if (!pack.TryGetProperty("description", out var descEl)) return null;
+
+                string? raw = descEl.ValueKind switch
+                {
+                    JsonValueKind.String => descEl.GetString(),
+                    JsonValueKind.Object when descEl.TryGetProperty("text", out var t) => t.GetString(),
+                    _ => null
+                };
+
+                if (string.IsNullOrWhiteSpace(raw)) return null;
+
+                // 去掉 §x 格式码
+                raw = Regex.Replace(raw, "§.", "").Replace("\n", " ").Trim();
+                return raw.Length > 80 ? raw[..80] + "…" : raw;
+            }
+            catch { return null; }
+        }
+
+        private void OpenPackItem_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is not Button btn || btn.Tag is not string path) return;
+            try
+            {
+                if (Directory.Exists(path))
+                    Process.Start(new ProcessStartInfo { FileName = path, UseShellExecute = true, Verb = "open" });
+                else if (File.Exists(path))
+                    Process.Start(new ProcessStartInfo { FileName = "explorer.exe", Arguments = $"/select,\"{path}\"", UseShellExecute = true });
+            }
+            catch (Exception ex) { _ = ShowDialogAsync("打开失败", ex.Message); }
+        }
+
         private async Task ShowDialogAsync(string title, string message)
         {
             if (this.XamlRoot == null) return;
             var dialog = new ContentDialog { Title = title, Content = message, CloseButtonText = "确定", XamlRoot = this.XamlRoot };
             try { await dialog.ShowAsync(); } catch { }
         }
+    }
+
+    /// <summary>扫描阶段用的中间条目。</summary>
+    public sealed class PackEntry
+    {
+        public string Name { get; set; } = "";
+        public string Path { get; set; } = "";
+        public bool IsDir { get; set; }
+        public long Size { get; set; }
+        public string Description { get; set; } = "";
+    }
+
+    /// <summary>资源包 / 光影包列表项。</summary>
+    public class PackItem : INotifyPropertyChanged
+    {
+        private string _name = "";
+        private string _description = "";
+        private string _sizeText = "";
+        private ImageSource? _imageSource;
+
+        public string Name { get => _name; set { _name = value; OnPropertyChanged(); } }
+        public string FilePath { get; set; } = "";
+        public string Description { get => _description; set { _description = value; OnPropertyChanged(); } }
+        public string SizeText { get => _sizeText; set { _sizeText = value; OnPropertyChanged(); } }
+        public ImageSource? ImageSource { get => _imageSource; set { _imageSource = value; OnPropertyChanged(); } }
+
+        public event PropertyChangedEventHandler? PropertyChanged;
+        protected void OnPropertyChanged([CallerMemberName] string? name = null)
+            => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
     }
 }

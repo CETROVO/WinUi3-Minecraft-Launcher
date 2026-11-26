@@ -18,6 +18,9 @@
             <ColumnDefinition Width="*" />
         </Grid.ColumnDefinitions>
 
+        <!-- 标题栏着色的底：铺满整行（含右侧三件套下面那 140px），放在 AppTitleBar 背后 -->
+        <Rectangle x:Name="TitleBarTintRect" Grid.Row="0" Grid.ColumnSpan="2" Fill="#00000000" IsHitTestVisible="False"/>
+
         <!-- 顶部栏 -->
         <Grid x:Name="AppTitleBar" Grid.Row="0" Grid.ColumnSpan="2" Background="Transparent" Margin="0,0,140,0">
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="16,0,0,0" Spacing="8">
@@ -31,7 +34,7 @@
                 <Button Content="启动" Tag="Page1" Click="NavButton_Click"
                         Background="Transparent" BorderThickness="0" FontWeight="SemiBold" CornerRadius="6" Height="32" Padding="20,0"
                         Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-                <Button Content="下载" Tag="Page2" Click="NavButton_Click"
+                <Button x:Name="DownloadNavButton" Content="下载" Tag="Page2" Click="NavButton_Click"
                         Background="Transparent" BorderThickness="0" FontWeight="SemiBold" CornerRadius="6" Height="32" Padding="20,0"
                         Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
                 <Button Content="管理" Tag="Page3" Click="NavButton_Click"
@@ -104,6 +107,11 @@
 
         <!-- 右侧主内容 -->
         <Grid Grid.Row="1" Grid.Column="1" Background="Transparent" Padding="30">
+            <!-- 个性化背景层：导入的图片铺满 + 极淡的主题色调；不参与命中测试 -->
+            <Grid x:Name="ContentBackgroundLayer" Margin="-30" IsHitTestVisible="False">
+                <Image x:Name="WindowBackgroundImage" Stretch="UniformToFill" Opacity="0.45" Visibility="Collapsed"/>
+                <Rectangle x:Name="ContentTintRect" Fill="#00000000"/>
+            </Grid>
             <Frame x:Name="ContentFrame" />
         </Grid>
 

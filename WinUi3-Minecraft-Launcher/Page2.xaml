@@ -50,7 +50,7 @@
                 <Border x:Name="GameBanWarning" Grid.Row="0" Background="#20E81123" BorderBrush="#E81123" BorderThickness="1" CornerRadius="6" Padding="16,12" Margin="0,0,0,15" Visibility="Collapsed">
                     <StackPanel Orientation="Horizontal" Spacing="10">
                         <FontIcon Glyph="&#xE7BA;" FontSize="18" Foreground="#E81123" VerticalAlignment="Center"/>
-                        <TextBlock Text="为遵守相关法律法规，WML 暂时不再为中华人民共和国提供 MC 游戏下载功能。" Foreground="#E81123" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="GameBanWarningText" Text="MC 游戏本体下载功能已被禁用。" Foreground="#E81123" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center"/>
                     </StackPanel>
                 </Border>
 
@@ -121,7 +121,7 @@
                 <Border x:Name="ModpackBanWarning" Grid.Row="0" Background="#20E81123" BorderBrush="#E81123" BorderThickness="1" CornerRadius="6" Padding="16,12" Margin="0,0,0,15" Visibility="Collapsed">
                     <StackPanel Orientation="Horizontal" Spacing="10">
                         <FontIcon Glyph="&#xE7BA;" FontSize="18" Foreground="#E81123" VerticalAlignment="Center"/>
-                        <TextBlock Text="为遵守相关法律法规，WML 暂时不再为中华人民共和国提供整合包下载功能。" Foreground="#E81123" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="ModpackBanWarningText" Text="整合包下载功能已被禁用。" Foreground="#E81123" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center"/>
                     </StackPanel>
                 </Border>
 

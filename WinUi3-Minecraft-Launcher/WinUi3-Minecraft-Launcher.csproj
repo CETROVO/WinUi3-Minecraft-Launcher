@@ -1,24 +1,25 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <!-- .NET 11（2026-11-10 GA，STS）。windows 后缀保留原平台版本 -->
+    <TargetFramework>net11.0-windows10.0.19041.0</TargetFramework>
     <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
     <RootNamespace>WinUi3_Minecraft_Launcher</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <Platforms>x86;x64;ARM64</Platforms>
     <RuntimeIdentifiers>win-x86;win-x64;win-arm64</RuntimeIdentifiers>
-    
+
     <!-- 屏蔽找不到 pubxml 的警告 -->
     <!-- <PublishProfile>win-$(Platform).pubxml</PublishProfile> -->
-    
+
     <UseWinUI>true</UseWinUI>
     <WinUISDKReferences>false</WinUISDKReferences>
     <Nullable>enable</Nullable>
-    
+
     <!-- 恢复 VS 的正常 F5 调试环境（默认需要 MSIX 打包） -->
     <EnableMsixTooling>true</EnableMsixTooling>
   </PropertyGroup>
-  
+
   <!-- 🚨 核心魔法：只有在不是 Debug（即 Release 发布）时，才启用未打包的绿色版模式 -->
   <PropertyGroup Condition="'$(Configuration)' != 'Debug'">
     <WindowsPackageType>None</WindowsPackageType>
@@ -55,19 +56,20 @@
   <ItemGroup Condition="'$(DisableMsixProjectCapabilityAddedByProject)'!='true' and '$(EnableMsixTooling)'=='true'">
     <ProjectCapability Include="Msix" />
   </ItemGroup>
-  
+
   <ItemGroup>
     <PackageReference Include="CmlLib.Core" Version="4.0.6" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.2705" />
-    <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.5.1" />
+    <!-- Windows App SDK 2.7.0：2026-11-17 稳定版，配套 .NET 11 -->
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.0" />
   </ItemGroup>
-  
+
   <ItemGroup>
     <Page Update="Page6.xaml">
       <Generator>MSBuild:Compile</Generator>
     </Page>
   </ItemGroup>
-  
+
   <ItemGroup>
     <Page Update="Page5.xaml">
       <Generator>MSBuild:Compile</Generator>

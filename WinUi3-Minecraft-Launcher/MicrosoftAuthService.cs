@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Net.Http;
@@ -14,6 +14,9 @@ namespace WinUi3_Minecraft_Launcher
         public string Username { get; set; } = "";
         public string Uuid { get; set; } = "";
         public string AccessToken { get; set; } = "";
+
+        /// <summary>第三方 Yggdrasil 认证用；MainWindow 选角色时需要</summary>
+        public string ClientToken { get; set; } = "";
     }
 
     public static class MicrosoftAuthService

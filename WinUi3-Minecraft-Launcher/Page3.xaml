@@ -183,9 +183,9 @@
                 </StackPanel>
             </ScrollViewer>
 
-            <!-- 面板 2：更新 -->
-            <ScrollViewer x:Name="UpdatePanel" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
-                <StackPanel Spacing="20" MaxWidth="1000">
+            <!-- 面板 2：更新（内容整块靠左） -->
+            <ScrollViewer x:Name="UpdatePanel" HorizontalContentAlignment="Left" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                <StackPanel Spacing="20" MaxWidth="1000" HorizontalAlignment="Left">
                     <Expander HorizontalAlignment="Stretch" IsExpanded="True" Background="#10FFFFFF">
                         <Expander.Header>
                             <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,10,0,10">
@@ -193,23 +193,29 @@
                                 <TextBlock Text="（更新服务器在国外，超时属于正常现象）" FontSize="12" Foreground="Gray" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Expander.Header>
-                        <StackPanel Spacing="15" Margin="0,10,0,20">
-                            <ToggleSwitch x:Name="EnableAutoUpdateToggle" Header="启动时自动检查更新" IsOn="True" Toggled="EnableAutoUpdateToggle_Toggled"/>
 
-                            <TextBlock Text="更新通道" Margin="0,10,0,0" FontWeight="SemiBold"/>
-                            <ComboBox x:Name="UpdateChannelComboBox" HorizontalAlignment="Stretch" SelectionChanged="UpdateChannelComboBox_SelectionChanged">
+                        <StackPanel Spacing="14" Margin="0,10,0,20" HorizontalAlignment="Left" MinWidth="520">
+
+                            <ToggleSwitch x:Name="EnableAutoUpdateToggle" Header="启动时自动检查更新" IsOn="True" Toggled="EnableAutoUpdateToggle_Toggled" HorizontalAlignment="Left"/>
+
+                            <TextBlock Text="更新通道" Margin="0,10,0,0" FontWeight="SemiBold" HorizontalAlignment="Left"/>
+                            <ComboBox x:Name="UpdateChannelComboBox" HorizontalAlignment="Left" MinWidth="520" SelectionChanged="UpdateChannelComboBox_SelectionChanged">
                                 <ComboBoxItem Content="获取正式版更新 (Release)" />
                                 <ComboBoxItem Content="获取 Beta 版更新 (Pre-release, 不推荐)" />
                             </ComboBox>
 
-                            <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,15,0,0">
+                            <!-- 检查完、发现新版本后「下载更新」按钮才出现 -->
+                            <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,15,0,0" HorizontalAlignment="Left">
                                 <Button x:Name="CheckUpdateButton" Content="立即检查更新" Width="150" Height="36" CornerRadius="4" Background="#0078D4" Foreground="White" Click="CheckUpdate_Click"/>
+                                <Button x:Name="DownloadUpdateButton" Content="下载更新" Width="130" Height="36" CornerRadius="4" Background="#0078D4" Foreground="White" Visibility="Collapsed" Click="DownloadUpdate_Click"/>
                             </StackPanel>
 
+                            <ProgressBar x:Name="UpdateProgressBar" Minimum="0" Maximum="100" Value="0" Height="4" Visibility="Collapsed" HorizontalAlignment="Stretch"/>
+
                             <!-- 更新状态与日志展示区 -->
-                            <Border x:Name="UpdateStatusBorder" Background="#10FFFFFF" CornerRadius="8" Padding="16" Margin="0,15,0,0" Visibility="Visible">
-                                <StackPanel Spacing="10">
-                                    <TextBlock x:Name="UpdateStatusText" Text="WML 正在初始化..." FontSize="15" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                            <Border x:Name="UpdateStatusBorder" Background="#10FFFFFF" CornerRadius="8" Padding="16" Margin="0,15,0,0" Visibility="Visible" HorizontalAlignment="Stretch">
+                                <StackPanel Spacing="10" HorizontalAlignment="Stretch">
+                                    <TextBlock x:Name="UpdateStatusText" Text="WML 正在初始化..." FontSize="15" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" TextWrapping="Wrap" HorizontalAlignment="Left"/>
                                     <ScrollViewer x:Name="ReleaseNotesScrollViewer" MaxHeight="200" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
                                         <TextBlock x:Name="ReleaseNotesText" Text="" FontSize="13" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
                                     </ScrollViewer>
@@ -218,6 +224,60 @@
 
                         </StackPanel>
                     </Expander>
+                </StackPanel>
+            </ScrollViewer>
+            <!-- 面板 2.5：个性化 -->
+            <ScrollViewer x:Name="PersonalizationPanel" HorizontalContentAlignment="Left" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                <StackPanel Spacing="20" MaxWidth="1000" HorizontalAlignment="Left">
+
+                    <Expander HorizontalAlignment="Stretch" IsExpanded="True" Background="#10FFFFFF">
+                        <Expander.Header>
+                            <TextBlock Text="颜色主题" FontSize="16" FontWeight="SemiBold" Foreground="#0078D4" Margin="0,10,0,10"/>
+                        </Expander.Header>
+                        <StackPanel Spacing="12" Margin="0,10,0,20" HorizontalAlignment="Left" MinWidth="520">
+                            <TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                       Text="全部使用 Windows 内置的强调色。选中的颜色只应用到窗口顶部标题栏，下方页面区域仅叠加一层很淡的同色，不影响可读性。"/>
+                            <ComboBox x:Name="ThemeColorComboBox" HorizontalAlignment="Left" MinWidth="360" SelectionChanged="ThemeColorComboBox_SelectionChanged"/>
+
+                            <Border x:Name="ThemePreviewBorder" Width="520" Height="52" CornerRadius="8" HorizontalAlignment="Left"
+                                    Background="{ThemeResource ControlFillColorDefaultBrush}">
+                                <TextBlock x:Name="ThemePreviewText" Text="标题栏预览" FontSize="13"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"
+                                           Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                            </Border>
+                        </StackPanel>
+                    </Expander>
+
+                    <Expander HorizontalAlignment="Stretch" IsExpanded="True" Background="#10FFFFFF">
+                        <Expander.Header>
+                            <TextBlock Text="启动器背景" FontSize="16" FontWeight="SemiBold" Foreground="#0078D4" Margin="0,10,0,10"/>
+                        </Expander.Header>
+                        <StackPanel Spacing="12" Margin="0,10,0,20" HorizontalAlignment="Left" MinWidth="520">
+                            <TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                       Text="导入一张图片，启动器会自动按当前窗口比例居中裁剪并压缩，只保留显示需要的大小。图片铺在页面区域最底层，左侧边栏不受影响。"/>
+
+                            <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Left">
+                                <Button x:Name="ImportBackgroundButton" Content="导入背景图片" Height="34" Padding="16,0" CornerRadius="6" Click="ImportBackground_Click"/>
+                                <Button x:Name="ClearBackgroundButton" Content="清除背景" Height="34" Padding="16,0" CornerRadius="6" Click="ClearBackground_Click"/>
+                            </StackPanel>
+
+                            <Border x:Name="BackgroundPreviewBorder" Width="520" Height="220" CornerRadius="8" HorizontalAlignment="Left"
+                                    Background="{ThemeResource ControlFillColorDefaultBrush}" BorderThickness="1"
+                                    BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}">
+                                <Grid>
+                                    <Image x:Name="BackgroundPreviewImage" Stretch="Uniform" Visibility="Collapsed"/>
+                                    <TextBlock x:Name="BackgroundPreviewHint" Text="尚未设置背景" FontSize="12"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                </Grid>
+                            </Border>
+
+                            <TextBlock Text="背景不透明度" FontWeight="SemiBold" HorizontalAlignment="Left"/>
+                            <Slider x:Name="BackgroundOpacitySlider" Width="320" Minimum="0.1" Maximum="0.9" StepFrequency="0.05"
+                                    Value="0.45" HorizontalAlignment="Left" ValueChanged="BackgroundOpacitySlider_ValueChanged"/>
+                        </StackPanel>
+                    </Expander>
+
                 </StackPanel>
             </ScrollViewer>
 

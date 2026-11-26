@@ -35,11 +35,14 @@ namespace WinUi3_Minecraft_Launcher
         private bool _isJavaListLoaded = false;
         private string _currentProjectType = "mod";
 
-        private bool _isRegionRestricted = false;
 
         private InstalledVersionItem? _targetInstance = null;
         private readonly HttpClient Http = new HttpClient();
         private CancellationTokenSource? _javaDownloadCts;
+
+        // 目录和当前版本一律从 ConfigService 读，避开 LauncherState 的二义性问题
+        private static string RootPath => ConfigService.Load().ActiveFolderPath ?? "";
+        private static string? ActiveVersionName => ConfigService.Load().ActiveVersionName;
 
         public Page2()
         {
@@ -58,7 +61,6 @@ namespace WinUi3_Minecraft_Launcher
                 if (!_isDataLoaded)
                 {
                     DownloadCategoryList.ItemsSource = new List<string> { "游戏", "Java", "模组", "资源包", "整合包", "光影包" };
-                    await CheckLegalRestrictionsAsync();
                     await LoadVersionsAsync();
                 }
 
@@ -74,68 +76,7 @@ namespace WinUi3_Minecraft_Launcher
                 DownloadCategoryList.ItemsSource = new List<string> { "游戏", "Java", "模组", "资源包", "整合包", "光影包" };
                 DownloadCategoryList.SelectedIndex = 0;
 
-                await CheckLegalRestrictionsAsync();
                 await LoadVersionsAsync();
-            }
-        }
-
-        // 🚨 防挂梯子终极检测逻辑
-        private async Task CheckLegalRestrictionsAsync()
-        {
-            bool isRestricted = false;
-
-            // 1. 检测系统时区 (最强防绕过，挂梯子改不了系统时区)
-            try
-            {
-                var timeZone = TimeZoneInfo.Local;
-                // Windows 系统时区 ID "China Standard Time" 或者 UTC+8
-                if (timeZone.Id == "China Standard Time" || timeZone.Id == "Asia/Shanghai" || timeZone.BaseUtcOffset.TotalHours == 8)
-                {
-                    isRestricted = true;
-                }
-            }
-            catch { }
-
-            // 2. 检测系统语言/区域 (即使挂了梯子，只要系统语言是中文，一样封死)
-            if (!isRestricted)
-            {
-                try
-                {
-                    var region = Windows.System.UserProfile.GlobalizationPreferences.HomeGeographicRegion;
-                    var lang = System.Globalization.CultureInfo.CurrentCulture.Name;
-                    if (region == "CN" || lang == "zh-CN" || lang == "zh-Hans-CN")
-                    {
-                        isRestricted = true;
-                    }
-                }
-                catch { }
-            }
-
-            // 3. 检测出口 IP (只在前两步没拦住的情况下兜底)
-            if (!isRestricted)
-            {
-                try
-                {
-                    using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(3) };
-                    var json = await client.GetStringAsync("http://ip-api.com/json/?fields=countryCode");
-                    using var doc = JsonDocument.Parse(json);
-                    if (doc.RootElement.TryGetProperty("countryCode", out var cc) && cc.GetString() == "CN")
-                    {
-                        isRestricted = true;
-                    }
-                }
-                catch { }
-            }
-
-            if (isRestricted)
-            {
-                _isRegionRestricted = true;
-                DispatcherQueue.TryEnqueue(() =>
-                {
-                    GameBanWarning.Visibility = Visibility.Visible;
-                    GameDownloadContent.IsEnabled = false;
-                    GameDownloadContent.Opacity = 0.5;
-                });
             }
         }
 
@@ -147,14 +88,26 @@ namespace WinUi3_Minecraft_Launcher
             SearchPanel.Visibility = Visibility.Collapsed;
             JavaPanel.Visibility = Visibility.Collapsed;
 
-            // 默认隐藏整合包警告
+            // 默认隐藏两处警告，并把游戏面板恢复可用（开关可能在运行中被改掉）
             ModpackBanWarning.Visibility = Visibility.Collapsed;
+            GameBanWarning.Visibility = Visibility.Collapsed;
+            GameDownloadContent.IsEnabled = true;
+            GameDownloadContent.Opacity = 1.0;
             SearchBox.IsEnabled = true;
             SearchButton.IsEnabled = true;
 
             if (category == "游戏")
             {
                 GamePanel.Visibility = Visibility.Visible;
+
+                // 注册表把「MC 游戏下载」关掉时，只锁游戏面板；Java / 模组 / 资源包 / 光影照旧能用
+                if (FeatureFlags.DisableDownload)
+                {
+                    GameBanWarningText.Text = "MC 游戏本体下载功能已被禁用。";
+                    GameBanWarning.Visibility = Visibility.Visible;
+                    GameDownloadContent.IsEnabled = false;
+                    GameDownloadContent.Opacity = 0.5;
+                }
             }
             else if (category == "Java")
             {
@@ -184,9 +137,11 @@ namespace WinUi3_Minecraft_Launcher
                     InstanceSelectionPanel.Visibility = Visibility.Collapsed;
                     _targetInstance = null;
 
-                    // 🚨 整合包合规拦截
-                    if (_isRegionRestricted)
+                    // 🚨 整合包拦截：只看注册表开关（HKLM\SOFTWARE\WML 的 DisableModrinthPack）
+                    if (FeatureFlags.DisableModrinthPack)
                     {
+                        ModpackBanWarningText.Text = "整合包下载功能已被禁用。";
+
                         ModpackBanWarning.Visibility = Visibility.Visible;
                         SearchBox.IsEnabled = false;
                         SearchButton.IsEnabled = false;
@@ -194,6 +149,8 @@ namespace WinUi3_Minecraft_Launcher
                         SearchLoadingPanel.Visibility = Visibility.Collapsed;
                         return;
                     }
+
+                    ModpackBanWarning.Visibility = Visibility.Collapsed;
                 }
                 else
                 {
@@ -247,20 +204,25 @@ namespace WinUi3_Minecraft_Launcher
 
         private async Task<(string url, string fileName)> GetDownloadUrlAsync(string javaVer, string imageType)
         {
-            try
+            // Oracle 只发 JDK，且 download.oracle.com/java/<ver>/latest/ 仅对当前 GA 与最新 LTS 有效，
+            // 8 / 17 / 21 全是 404 —— 选 JRE 时直接跳过，不再白等一轮 HEAD 超时
+            if (imageType == "jdk")
             {
-                string oracleUrl = $"https://download.oracle.com/java/{javaVer}/latest/jdk-{javaVer}_windows-x64_bin.zip";
-                string oracleFileName = $"jdk-{javaVer}_windows-x64_bin.zip";
-
-                using var request = new HttpRequestMessage(HttpMethod.Head, oracleUrl);
-                using var response = await Http.SendAsync(request);
-
-                if (response.IsSuccessStatusCode)
+                try
                 {
-                    return (oracleUrl, oracleFileName);
+                    string oracleUrl = $"https://download.oracle.com/java/{javaVer}/latest/jdk-{javaVer}_windows-x64_bin.zip";
+                    string oracleFileName = $"jdk-{javaVer}_windows-x64_bin.zip";
+
+                    using var request = new HttpRequestMessage(HttpMethod.Head, oracleUrl);
+                    using var response = await Http.SendAsync(request);
+
+                    if (response.IsSuccessStatusCode)
+                    {
+                        return (oracleUrl, oracleFileName);
+                    }
                 }
+                catch { }
             }
-            catch { }
 
             string os = "windows";
             string arch = "x64";
@@ -299,7 +261,7 @@ namespace WinUi3_Minecraft_Launcher
 
             try
             {
-                string extractDir = $@"C:\WML\Java\{javaVer}-{imageType}";
+                string extractDir = Path.Combine(AppPaths.JavaDir, $"{javaVer}-{imageType}");
                 Directory.CreateDirectory(Path.GetDirectoryName(extractDir)!);
                 Directory.CreateDirectory(extractDir);
 
@@ -379,7 +341,18 @@ namespace WinUi3_Minecraft_Launcher
                 JavaDownloadProgress.Value = 100;
                 JavaDownloadProgress.IsIndeterminate = false;
 
-                var result = await ShowDialogAsync("安装成功", $"Java {javaVer} 已经成功安装！\n\n完整路径: {extractDir}\n\n是否打开该文件夹查看？", true);
+                // 新装的 Java 落在 AppPaths.JavaDir（跟着系统盘走，不一定是 C 盘）。
+                // 立刻作废扫描缓存，否则 5 分钟缓存期内一律报「找不到 Java」。
+                JavaFinder.InvalidateCache();
+
+                int detected = 0;
+                try { detected = await Task.Run(() => JavaFinder.FindAllJavas().Count); } catch { }
+
+                JavaStatusText.Text = detected > 0
+                    ? $"✅ Java 安装完成！当前共检测到 {detected} 个 Java。"
+                    : "✅ Java 安装完成！（暂未自动识别，请重启启动器）";
+
+                var result = await ShowDialogAsync("安装成功", $"Java {javaVer} 已经成功安装！\n\n完整路径: {extractDir}\n\n已检测到 {detected} 个可用 Java。\n\n是否打开该文件夹查看？", true);
                 if (result == ContentDialogResult.Primary)
                 {
                     Process.Start(new ProcessStartInfo { FileName = "explorer.exe", Arguments = $"\"{extractDir}\"", UseShellExecute = true });
@@ -420,9 +393,10 @@ namespace WinUi3_Minecraft_Launcher
         {
             TargetInstanceComboBox.Items.Clear();
             _targetInstance = null;
-            if (string.IsNullOrEmpty(LauncherState.CurrentMinecraftPath)) return;
+            string root = RootPath;
+            if (string.IsNullOrEmpty(root)) return;
 
-            string versionsDir = Path.Combine(LauncherState.CurrentMinecraftPath, "versions");
+            string versionsDir = Path.Combine(root, "versions");
             if (!Directory.Exists(versionsDir)) return;
 
             var dirs = Directory.GetDirectories(versionsDir);
@@ -438,14 +412,16 @@ namespace WinUi3_Minecraft_Launcher
 
                 string loader = "vanilla";
                 string nameLower = name.ToLower();
-                if (nameLower.Contains("fabric")) loader = "fabric";
-                else if (nameLower.Contains("forge")) loader = "forge";
+                // NeoForge 必须排在 Forge 前，否则 "neoforge-21.1" 会被 Contains("forge") 抢走
+                if (nameLower.Contains("neoforge")) loader = "neoforge";
+                else if (nameLower.Contains("fabric")) loader = "fabric";
                 else if (nameLower.Contains("quilt")) loader = "quilt";
+                else if (nameLower.Contains("forge")) loader = "forge";
 
                 items.Add(new InstalledVersionItem { Name = name, McVersion = mcVer, Loader = loader });
             }
 
-            var current = items.FirstOrDefault(x => x.Name == LauncherState.CurrentVersionName) ?? items.FirstOrDefault();
+            var current = items.FirstOrDefault(x => x.Name == ActiveVersionName) ?? items.FirstOrDefault();
             foreach (var item in items) TargetInstanceComboBox.Items.Add(item);
 
             if (current != null)
@@ -531,7 +507,7 @@ namespace WinUi3_Minecraft_Launcher
 
         private async Task LoadRecommendedModsAsync()
         {
-            if (_isRegionRestricted && _currentProjectType == "modpack") return;
+            if (FeatureFlags.DisableModrinthPack && _currentProjectType == "modpack") return;
             if (_currentProjectType == "modpack" && _targetInstance == null) { }
             else if (_currentProjectType != "modpack" && _targetInstance == null) return;
 
@@ -591,7 +567,7 @@ namespace WinUi3_Minecraft_Launcher
             string originalQuery = SearchBox.Text.Trim();
             if (string.IsNullOrEmpty(originalQuery)) { await LoadRecommendedModsAsync(); return; }
             if (_currentProjectType != "modpack" && _targetInstance == null) { await ShowDialogAsync("提示", "请先在上方选择要安装到的版本实例！"); return; }
-            if (_isRegionRestricted && _currentProjectType == "modpack") return;
+            if (FeatureFlags.DisableModrinthPack && _currentProjectType == "modpack") return;
 
             SearchLoadingPanel.Visibility = Visibility.Visible;
             SearchResultList.Visibility = Visibility.Collapsed;
@@ -678,9 +654,9 @@ namespace WinUi3_Minecraft_Launcher
         {
             if (sender is not Button btn || btn.Tag is not ModrinthProject project) return;
 
-            if (_isRegionRestricted && _currentProjectType == "modpack")
+            if (FeatureFlags.DisableModrinthPack && _currentProjectType == "modpack")
             {
-                await ShowDialogAsync("合规提示", "根据相关法律法规，WML 暂时不提供整合包下载功能。");
+                await ShowDialogAsync("提示", "整合包下载功能已被禁用。");
                 return;
             }
 
@@ -692,9 +668,13 @@ namespace WinUi3_Minecraft_Launcher
 
             try
             {
+                string root = RootPath;
+                if (string.IsNullOrEmpty(root))
+                    throw new Exception("还没有选择 .minecraft 目录。");
+
                 string versionPath = _currentProjectType == "modpack"
-                    ? Path.Combine(LauncherState.CurrentMinecraftPath!, "modpacks")
-                    : Path.Combine(LauncherState.CurrentMinecraftPath!, "versions", _targetInstance!.Name);
+                    ? Path.Combine(root, "modpacks")
+                    : Path.Combine(root, "versions", _targetInstance?.Name ?? "");
 
                 if (_currentProjectType == "mod")
                 {
@@ -959,7 +939,7 @@ namespace WinUi3_Minecraft_Launcher
 
         private async void VersionListView_ItemClick(object sender, ItemClickEventArgs e)
         {
-            if (_isRegionRestricted) return;
+            if (FeatureFlags.DisableDownload) return;   // 注册表把 MC 本体下载关掉了
 
             if (e.ClickedItem is RemoteVersion selectedVersion)
                 this.Frame.Navigate(typeof(Page5), selectedVersion.Id);
