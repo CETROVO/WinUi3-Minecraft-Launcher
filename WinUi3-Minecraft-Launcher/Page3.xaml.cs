@@ -55,7 +55,7 @@ namespace WinUi3_Minecraft_Launcher
             LoadConfigToUI();
             _isLoaded = true;
 
-            SettingsNavList.ItemsSource = new List<string> { "启动", "更新", "个性化", "其他" };
+            SettingsNavList.ItemsSource = new List<string> { "启动", "更新", "个性化", "实验性", "其他" };
             SettingsNavList.SelectedIndex = 0;
 
             _memoryTimer.Start();
@@ -75,6 +75,23 @@ namespace WinUi3_Minecraft_Launcher
             _memoryTimer.Stop();
         }
 
+        /// <summary>
+        /// 正版验证开关：写回 Config.ini 的 [General] ExperimentalMsAuth。
+        /// 关掉之后 MainWindow / GameLauncher 会强制走离线启动。
+        /// </summary>
+        private void ExperimentalMsAuthToggle_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (_config == null || !_isLoaded) return;
+
+            _config.ExperimentalMsAuth = ExperimentalMsAuthToggle.IsOn;
+            ConfigService.Save(_config);
+
+            ExperimentalMsAuthInfoBar.Message = _config.ExperimentalMsAuth
+                ? "已开启：账户弹窗里可以使用「使用 Microsoft 账号登录」。"
+                : "已关闭：带正版账户启动时会被强制按离线模式运行，领域服和皮肤都不会生效。";
+            ExperimentalMsAuthInfoBar.IsOpen = true;
+        }
+
         private void SettingsNavList_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (SettingsNavList.SelectedItem is string category)
@@ -82,6 +99,7 @@ namespace WinUi3_Minecraft_Launcher
                 StartupPanel.Visibility = category == "启动" ? Visibility.Visible : Visibility.Collapsed;
                 UpdatePanel.Visibility = category == "更新" ? Visibility.Visible : Visibility.Collapsed;
                 PersonalizationPanel.Visibility = category == "个性化" ? Visibility.Visible : Visibility.Collapsed;
+                ExperimentalPanel.Visibility = category == "实验性" ? Visibility.Visible : Visibility.Collapsed;
                 OtherPanel.Visibility = category == "其他" ? Visibility.Visible : Visibility.Collapsed;
             }
         }
@@ -126,6 +144,10 @@ namespace WinUi3_Minecraft_Launcher
             BackgroundOpacitySlider.Value = _config.BackgroundImageOpacity <= 0 ? 0.45 : _config.BackgroundImageOpacity;
             UpdateThemePreview();
             RefreshBackgroundPreview();
+
+            // --- 实验性面板 ---
+            ExperimentalMsAuthToggle.IsOn = _config.ExperimentalMsAuth;
+            ExperimentalMsAuthInfoBar.IsOpen = false;
 
             ShowReleaseUpdateCheckBox.IsChecked = _config.ShowReleaseUpdate;
             ShowSnapshotUpdateCheckBox.IsChecked = _config.ShowSnapshotUpdate;

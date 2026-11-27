@@ -201,104 +201,54 @@ namespace WinUi3_Minecraft_Launcher
     }
 
     /// <summary>
-
     /// 藏在注册表里的功能开关：HKLM\SOFTWARE\WML，值类型 REG_DWORD，0 = 禁用，1 = 启用。
-
     /// 这些开关只用于内测 / 开发，界面上不暴露任何入口；注册表读不到一律按 0 处理。
-
     /// </summary>
-
     public static class FeatureFlags
-
     {
-
         public const string RegistryPath = @"SOFTWARE\WML";
 
-
-
         /// <summary>1 = 下载功能被禁用（顶部「下载」入口直接隐藏，Page2 也进不去）。</summary>
-
         public static bool DisableDownload => Read("DisableDownload");
 
-
-
         /// <summary>1 = 整合包渠道被禁用（Modrinth 整合包搜索不可用）。</summary>
-
         public static bool DisableModrinthPack => Read("DisableModrinthPack");
 
-
-
         /// <summary>1 = 启用新版「更多」页：左侧导航 + 百宝箱（开发调试用）。</summary>
-
         public static bool DisableNewMorePage => Read("DisableNewMorePage");
 
-
-
         /// <summary>读一个 DWORD 开关，只有明确等于 1 才算启用。</summary>
-
         public static bool Read(string valueName)
-
         {
-
             try
-
             {
-
                 using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(RegistryPath);
-
                 if (key == null) return false;
 
-
-
                 var raw = key.GetValue(valueName);
-
                 if (raw == null) return false;
 
-
-
                 return raw switch
-
                 {
-
                     int i => i == 1,
-
                     long l => l == 1,
-
                     string str => int.TryParse(str, out var n) && n == 1,
-
                     _ => false
-
                 };
-
             }
-
             catch { return false; }
-
         }
-
-
 
         /// <summary>给百宝箱看的开关快照。</summary>
-
         public static string Snapshot()
-
         {
-
             return $"DisableDownload = {Bool(DisableDownload)}\n" +
-
                    $"DisableModrinthPack = {Bool(DisableModrinthPack)}\n" +
-
                    $"DisableNewMorePage = {Bool(DisableNewMorePage)}";
-
         }
 
-
-
         private static string Bool(bool v) => v ? "1（启用）" : "0（禁用）";
-
     }
-
-
 
     public static class ConfigService
     {
@@ -365,6 +315,7 @@ namespace WinUi3_Minecraft_Launcher
                         case "CacheFolder": config.CacheFolder = val; break;
                         case "AllowAnonData": config.AllowAnonData = bool.Parse(val); break;
                         case "EulaAccepted": config.EulaAccepted = bool.Parse(val); break;
+                        case "ExperimentalMsAuth": config.ExperimentalMsAuth = bool.Parse(val); break;
                         case "ThemeColorIndex": config.ThemeColorIndex = int.Parse(val); break;
                         case "BackgroundImagePath": config.BackgroundImagePath = val; break;
                         case "BackgroundImageOpacity": config.BackgroundImageOpacity = double.Parse(val); break;
@@ -373,6 +324,7 @@ namespace WinUi3_Minecraft_Launcher
                         case "AccountUuid": config.AccountUuid = val; break;
                         case "AccountAccessToken": config.AccountAccessToken = val; break;
                         case "AccountAuthServerUrl": config.AccountAuthServerUrl = val; break;
+                        case "AccountRefreshToken": config.AccountRefreshToken = val; break;
                     }
                 }
             }
@@ -423,6 +375,7 @@ namespace WinUi3_Minecraft_Launcher
                     $"CacheFolder={config.CacheFolder}",
                     $"AllowAnonData={config.AllowAnonData}",
                     $"EulaAccepted={config.EulaAccepted}",
+                    $"ExperimentalMsAuth={config.ExperimentalMsAuth}",
                     $"ThemeColorIndex={config.ThemeColorIndex}",
                     $"BackgroundImagePath={config.BackgroundImagePath}",
                     $"BackgroundImageOpacity={config.BackgroundImageOpacity}",
@@ -432,7 +385,8 @@ namespace WinUi3_Minecraft_Launcher
                     $"AccountUsername={config.AccountUsername}",
                     $"AccountUuid={config.AccountUuid}",
                     $"AccountAccessToken={config.AccountAccessToken}",
-                    $"AccountAuthServerUrl={config.AccountAuthServerUrl}"
+                    $"AccountAuthServerUrl={config.AccountAuthServerUrl}",
+                    $"AccountRefreshToken={config.AccountRefreshToken}"
                 };
 
                 File.WriteAllLines(ConfigPath, lines);

@@ -109,12 +109,18 @@ namespace WinUi3_Minecraft_Launcher
         public string BackgroundImagePath { get; set; } = "";         // 已经裁剪好的背景图
         public double BackgroundImageOpacity { get; set; } = 0.45;
 
+        // 实验性
+        public bool ExperimentalMsAuth { get; set; } = false;         // 微软正版验证（实验性），默认关闭；开启后才能用正版账户启动
+
         // 账户
         public AccountType AccountType { get; set; } = AccountType.Offline;
         public string AccountUsername { get; set; } = "Steve";
         public string AccountUuid { get; set; } = "";
         public string AccountAccessToken { get; set; } = "";
         public string AccountAuthServerUrl { get; set; } = "";
+
+        /// <summary>微软账号的 refresh_token。存着它下次启动就能免密续登，通常 90 天有效。</summary>
+        public string AccountRefreshToken { get; set; } = "";
     }
 
     public class AppState

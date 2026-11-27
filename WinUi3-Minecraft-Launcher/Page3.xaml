@@ -281,6 +281,38 @@
                 </StackPanel>
             </ScrollViewer>
 
+            <!-- 面板 2.6：实验性 -->
+            <ScrollViewer x:Name="ExperimentalPanel" HorizontalContentAlignment="Left" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                <StackPanel Spacing="20" MaxWidth="1000" HorizontalAlignment="Left">
+
+                    <Expander HorizontalAlignment="Stretch" IsExpanded="True" Background="#10FFFFFF">
+                        <Expander.Header>
+                            <TextBlock Text="正版验证" FontSize="16" FontWeight="SemiBold" Foreground="#0078D4" Margin="0,10,0,10"/>
+                        </Expander.Header>
+                        <StackPanel Spacing="12" Margin="0,10,0,20" HorizontalAlignment="Left" MinWidth="520">
+                            <TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                       Text="微软正版登录目前属于实验性功能：令牌刷新、领域服、皮肤显示都可能随 Mojang 改接口而失效。关闭后启动器只保留离线账户与第三方皮肤站，带正版账户启动时会强制按离线模式运行。"/>
+                            <ToggleSwitch x:Name="ExperimentalMsAuthToggle"
+                                          Header="启用微软正版验证（实验性）"
+                                          OnContent="已开启" OffContent="已关闭"
+                                          Toggled="ExperimentalMsAuthToggle_Toggled"/>
+                            <InfoBar x:Name="ExperimentalMsAuthInfoBar" IsOpen="False" IsClosable="False"
+                                     Severity="Informational" Title="实验性功能"/>
+                        </StackPanel>
+                    </Expander>
+
+                    <Expander HorizontalAlignment="Stretch" IsExpanded="True" Background="#10FFFFFF">
+                        <Expander.Header>
+                            <TextBlock Text="关于这个分类" FontSize="16" FontWeight="SemiBold" Foreground="#0078D4" Margin="0,10,0,10"/>
+                        </Expander.Header>
+                        <TextBlock Margin="0,10,0,20" FontSize="12" TextWrapping="Wrap" MinWidth="520"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                   Text="这里的开关都是「还没完全打磨好、但已经能用」的功能。出问题时先把对应的开关关掉，再回来提 Issue。"/>
+                    </Expander>
+
+                </StackPanel>
+            </ScrollViewer>
+
             <!-- 面板 3：其他 -->
             <ScrollViewer x:Name="OtherPanel" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
                 <StackPanel Spacing="20" MaxWidth="1000">

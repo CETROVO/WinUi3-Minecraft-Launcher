@@ -7,6 +7,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -1048,6 +1049,10 @@ namespace WinUi3_Minecraft_Launcher
             var process = await launcher.BuildProcessAsync(versionName, option, token);
             if (process == null) throw new Exception("构建游戏进程失败。");
 
+            // CmlLib 的 MSession 没有 clientId，${clientid} 会被替换成空字符串，
+            // 结果就是服务器能进、领域服报「无效会话」。这里在进程参数上兜一次底。
+            PatchAuthArguments(process.StartInfo);
+
             ApplyIsolation(process, minecraftPath, versionName, config, log);
 
             Report("正在启动游戏", "JVM 已就绪", 95);
@@ -1056,7 +1061,7 @@ namespace WinUi3_Minecraft_Launcher
 
             ApplyPriority(process, config.ProcessPriority);
 
-            Report("游戏已启动", "祝你玩得开心", 100);
+            Report("游戏进程已创建", "正在等待 Minecraft 窗口…", 96);
             return process;
         }
 
@@ -1100,23 +1105,162 @@ namespace WinUi3_Minecraft_Launcher
         {
             var acc = AccountService.Current;
 
+            // 实验性设置里关掉正版验证 → 正版账户也按离线跑
+            if (acc.Type == AccountType.Microsoft && !ConfigService.Load().ExperimentalMsAuth)
+            {
+                var offlineName = string.IsNullOrWhiteSpace(acc.Username) ? "Steve" : acc.Username;
+                return MSession.GetOfflineSession(offlineName);
+            }
+
+            if (acc.Type == AccountType.Microsoft && string.IsNullOrEmpty(acc.AccessToken))
+                throw new Exception("正版账户尚未登录或令牌为空，请先完成微软登录再启动。");
+
             if (acc.Type == AccountType.Offline || string.IsNullOrEmpty(acc.AccessToken))
             {
                 var name = string.IsNullOrWhiteSpace(acc.Username) ? "Steve" : acc.Username;
                 return MSession.GetOfflineSession(name);
             }
 
-            if (string.IsNullOrEmpty(acc.AccessToken))
-                throw new Exception("AccessToken 为空，请重新登录账户。");
-
+            // 正版 UUID 官方给的是无横线形式，--uuid 参数也必须无横线
             var uuid = string.IsNullOrEmpty(acc.Uuid)
                 ? AccountService.GetOfflineUuid(acc.Username)
-                : acc.Uuid;
+                : acc.Uuid.Replace("-", "").ToLowerInvariant();
 
             var session = new MSession(acc.Username, acc.AccessToken, uuid);
-            // CmlLib.Core 4.x 支持 session.UserType = "msa"（会影响皮肤显示，可选）
-            try { session.UserType = acc.Type == AccountType.Microsoft ? "msa" : "Mojang"; } catch { }
+
+            // 这三样是 1.20.5+ 联机/领域服能认你会话的关键：
+            // user_type 必须是 msa，clientId 必须和换 token 时用的一致，
+            // xuid 从 MC 的 access_token（JWT）里读出来。
+            // 缺 clientId/xuid 的典型症状就是服务器能进、一点领域服就「无效会话」。
+            TrySetSessionMember(session, "UserType", "msa");
+
+            var xuid = TryReadXuid(acc.AccessToken);
+            if (!string.IsNullOrEmpty(xuid))
+                TrySetSessionMember(session, "Xuid", xuid);
+
             return session;
+        }
+
+        /// <summary>换 token 用的微软应用 ID，必须和 MicrosoftAuthService 里的一致。</summary>
+        private const string MsaClientId = "c36a9fb6-4f2a-41ff-90bd-ae7cc92031eb";
+
+        /// <summary>
+        /// 把 --clientId / --xuid / --userType 这三项强行写进启动参数。
+        /// 已经有就改值，没有就补到末尾。领域服认不认你，就看这三个。
+        /// </summary>
+        private static void PatchAuthArguments(ProcessStartInfo psi)
+        {
+            try
+            {
+                var acc = AccountService.Current;
+                if (acc.Type != AccountType.Microsoft) return;
+
+                var pairs = new (string Name, string Value)[]
+                {
+                    ("--userType", "msa"),
+                    ("--clientId", MsaClientId),
+                    ("--xuid", TryReadXuid(acc.AccessToken))
+                };
+
+                // CmlLib 用的是 StartInfo.Arguments 这条字符串。
+                // 只要碰一下 ArgumentList，Process.Start() 就会抛
+                // "Only one of Arguments or ArgumentList may be used."
+                if (psi.ArgumentList.Count > 0)
+                {
+                    for (var i = 0; i < psi.ArgumentList.Count - 1; i++)
+                    {
+                        foreach (var (name, value) in pairs)
+                        {
+                            if (string.IsNullOrEmpty(value)) continue;
+                            if (!string.Equals(psi.ArgumentList[i], name, StringComparison.OrdinalIgnoreCase)) continue;
+
+                            psi.ArgumentList[i + 1] = value;
+                        }
+                    }
+                    return;
+                }
+
+                var args = psi.Arguments;
+                if (string.IsNullOrEmpty(args)) return;
+
+                foreach (var (name, value) in pairs)
+                {
+                    if (string.IsNullOrEmpty(value)) continue;
+
+                    // 匹配 `--name 值` 或 `--name ""`，值可以带引号
+                    var pattern = Regex.Escape(name) + @"(\s+)(?:""[^""]*""|\S+)";
+
+                    if (Regex.IsMatch(args, pattern))
+                        args = Regex.Replace(args, pattern, m => $"{name}{m.Groups[1].Value}\"{value}\"");
+                    else
+                        args += $" {name} \"{value}\"";
+                }
+
+                psi.Arguments = args;
+            }
+            catch
+            {
+                // 补不进去也不该拦住启动
+            }
+        }
+
+        /// <summary>
+        /// MSession 的部分属性在 CmlLib 4.x 里只有 getter，用反射怼进去，拿不到就算了，不影响离线启动。
+        /// </summary>
+        private static void TrySetSessionMember(MSession session, string name, string value)
+        {
+            try
+            {
+                var prop = typeof(MSession).GetProperty(name, BindingFlags.Public | BindingFlags.Instance);
+                if (prop != null && prop.CanWrite)
+                {
+                    prop.SetValue(session, value);
+                    return;
+                }
+
+                var field = typeof(MSession).GetField($"<{name}>k__BackingField",
+                    BindingFlags.NonPublic | BindingFlags.Instance);
+                field?.SetValue(session, value);
+            }
+            catch
+            {
+                // 属性名在版本之间改名了就静静放弃
+            }
+        }
+
+        /// <summary>
+        /// 从 Minecraft 的 access_token（JWT）里抠出 xuid。payload 是 base64url，补个 '=' 就能解。
+        /// </summary>
+        private static string TryReadXuid(string? accessToken)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(accessToken)) return "";
+
+                var parts = accessToken.Split('.');
+                if (parts.Length < 2) return "";
+
+                var payload = parts[1].Replace('-', '+').Replace('_', '/');
+                payload = (payload.Length % 4) switch
+                {
+                    2 => payload + "==",
+                    3 => payload + "=",
+                    _ => payload
+                };
+
+                var json = Encoding.UTF8.GetString(Convert.FromBase64String(payload));
+
+                using var doc = JsonDocument.Parse(json);
+                if (doc.RootElement.TryGetProperty("xuid", out var xuid) &&
+                    xuid.ValueKind == JsonValueKind.String)
+                    return xuid.GetString() ?? "";
+            }
+            catch
+            {
+                // 解析失败就当没有
+            }
+
+            return "";
         }
 
         private static IEnumerable<MArgument> BuildJvmArguments(AppConfig config)

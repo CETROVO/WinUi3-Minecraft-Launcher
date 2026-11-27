@@ -6,10 +6,12 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
+using Microsoft.UI.Xaml.Navigation;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.WindowsRuntime;
@@ -17,6 +19,9 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using Windows.ApplicationModel.DataTransfer;
+using Windows.Graphics.Imaging;
+using Windows.Storage.Streams;
 using Windows.UI;
 using WinRT.Interop;
 
@@ -52,6 +57,9 @@ namespace WinUi3_Minecraft_Launcher
             {
                 _appWindow.TitleBar.ButtonBackgroundColor = Colors.Transparent;
                 _appWindow.TitleBar.ButtonInactiveBackgroundColor = Colors.Transparent;
+
+                // Release 绿色版没有 MSIX 清单，图标得自己塞进去
+                _ = ApplyAppIconAsync();
 
                 var displayArea = DisplayArea.GetFromWindowId(windowId, DisplayAreaFallback.Primary);
                 if (displayArea != null)
@@ -148,6 +156,8 @@ namespace WinUi3_Minecraft_Launcher
             UpdateTitleBarTheme();
             UpdateAccountDisplay();
             _ = LoadAvatarAsync();
+            ContentFrame.Navigated += ContentFrame_Navigated;
+            _ = TrySilentMsaRefreshAsync();
             ContentFrame.Navigate(typeof(Page1));
 
             // 🚨 首次启动：先弹 EULA，不同意就直接退出
@@ -176,6 +186,7 @@ namespace WinUi3_Minecraft_Launcher
                 AccountService.Current.Uuid = cfg.AccountUuid;
                 AccountService.Current.AccessToken = cfg.AccountAccessToken;
                 AccountService.Current.AuthServerUrl = cfg.AccountAuthServerUrl;
+                _msaRefreshToken = cfg.AccountRefreshToken;
             }
             catch { }
         }
@@ -190,6 +201,7 @@ namespace WinUi3_Minecraft_Launcher
                 cfg.AccountUuid = AccountService.Current.Uuid;
                 cfg.AccountAccessToken = AccountService.Current.AccessToken;
                 cfg.AccountAuthServerUrl = AccountService.Current.AuthServerUrl;
+                cfg.AccountRefreshToken = _msaRefreshToken;
                 ConfigService.Save(cfg);
             }
             catch { }
@@ -209,56 +221,130 @@ namespace WinUi3_Minecraft_Launcher
             AccountTypeText.Text = AccountService.GetTypeDisplayName();
         }
 
+        private string _msaRefreshToken = "";
+
+        /// <summary>
+        /// 启动时静默续登。失败就保持现状，用户下次点账户图标可以手动重登。
+        /// </summary>
+        private async Task TrySilentMsaRefreshAsync()
+        {
+            if (AccountService.Current.Type != AccountType.Microsoft) return;
+            if (string.IsNullOrWhiteSpace(_msaRefreshToken)) return;
+
+            try
+            {
+                var r = await MicrosoftAuthService.RefreshAsync(_msaRefreshToken, _ => { });
+
+                if (!string.IsNullOrWhiteSpace(r.RefreshToken)) _msaRefreshToken = r.RefreshToken;
+
+                AccountService.Current.Username = r.Username;
+                AccountService.Current.Uuid = r.Uuid;
+                AccountService.Current.AccessToken = r.AccessToken;
+                AccountService.Current.AuthServerUrl = "";
+
+                SaveAccountConfig();
+            }
+            catch
+            {
+                // 续登失败就静默留在旧状态，点启动时还有一次机会
+            }
+        }
+
         private async Task LoadAvatarAsync()
         {
-            var username = AccountService.Current.Username;
-            var uuid = AccountService.Current.Uuid?.Replace("-", "");
-            var authServerUrl = AccountService.Current.AuthServerUrl;
+            var type = AccountService.Current.Type;
+            var username = AccountService.Current.Username ?? "";
+            var uuid = (AccountService.Current.Uuid ?? "").Replace("-", "").ToLowerInvariant();
+            var authServerUrl = AccountService.Current.AuthServerUrl ?? "";
 
-            if (AccountService.Current.Type == AccountType.Offline || (string.IsNullOrEmpty(username) && string.IsNullOrEmpty(uuid)))
+            if (type == AccountType.Offline || (string.IsNullOrEmpty(username) && string.IsNullOrEmpty(uuid)))
             {
                 ShowDefaultAvatar();
                 return;
             }
 
-            string avatarUrl = "";
-            long timestamp = DateTimeOffset.Now.ToUnixTimeSeconds();
+            var stamp = DateTimeOffset.Now.ToUnixTimeSeconds();
+
+            // 按顺序试，哪家先给图就用哪家。crafatar 被墙/503 是常态，微软正版尤其容易空手而归。
+            var urls = new List<string>();
 
             if (!string.IsNullOrEmpty(authServerUrl) && authServerUrl.Contains("littleskin.cn"))
-                avatarUrl = $"https://littleskin.cn/avatar/player/{username}?t={timestamp}";
-            else if (!string.IsNullOrEmpty(uuid))
             {
-                var baseUrl = string.IsNullOrEmpty(authServerUrl) ? "https://crafatar.com" : authServerUrl.Replace("/api/yggdrasil", "");
-                if (baseUrl.Contains("crafatar.com"))
-                    avatarUrl = $"https://crafatar.com/avatars/{uuid}?size=160&overlay&t={timestamp}";
-                else
-                    avatarUrl = $"{baseUrl}/avatar/player/{username}?t={timestamp}";
+                urls.Add($"https://littleskin.cn/avatar/player/{username}?t={stamp}");
             }
-            else { ShowDefaultAvatar(); return; }
-
-            try
+            else if (!string.IsNullOrEmpty(authServerUrl) && !authServerUrl.Contains("crafatar"))
             {
-                var request = new HttpRequestMessage(HttpMethod.Get, avatarUrl);
-                request.Headers.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0.0.0 Safari/537.36");
-                request.Headers.Referrer = new Uri("https://littleskin.cn/");
-                var response = await Http.SendAsync(request);
-                response.EnsureSuccessStatusCode();
+                var baseUrl = authServerUrl.Replace("/api/yggdrasil", "").TrimEnd('/');
+                urls.Add($"{baseUrl}/avatar/player/{username}?t={stamp}");
+            }
 
-                var bytes = await response.Content.ReadAsByteArrayAsync();
-                if (bytes.Length > 0)
+            if (!string.IsNullOrEmpty(uuid) && uuid.Length == 32)
+            {
+                if (type == AccountType.Microsoft)
                 {
+                    // 正版三级兜底：mc-heads → crafatar → minotar
+                    urls.Add($"https://mc-heads.net/avatar/{uuid}/160");
+                    urls.Add($"https://api.mineatar.io/face/{uuid}?scale=8&t={stamp}");
+                    urls.Add($"https://crafatar.com/avatars/{uuid}?size=160&overlay&t={stamp}");
+                    urls.Add($"https://minotar.net/helm/{uuid}/160.png");
+                }
+                else
+                {
+                    urls.Add($"https://crafatar.com/avatars/{uuid}?size=160&overlay&t={stamp}");
+                    urls.Add($"https://mc-heads.net/avatar/{uuid}/160");
+                }
+            }
+            else if (!string.IsNullOrEmpty(username))
+            {
+                urls.Add($"https://mc-heads.net/avatar/{Uri.EscapeDataString(username)}/160");
+                urls.Add($"https://minotar.net/helm/{Uri.EscapeDataString(username)}/160.png");
+            }
+
+            if (urls.Count == 0)
+            {
+                ShowDefaultAvatar();
+                return;
+            }
+
+            foreach (var url in urls)
+            {
+                try
+                {
+                    using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+
+                    var request = new HttpRequestMessage(HttpMethod.Get, url);
+                    request.Headers.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0.0.0 Safari/537.36");
+                    if (url.Contains("littleskin.cn"))
+                        request.Headers.Referrer = new Uri("https://littleskin.cn/");
+
+                    using var response = await Http.SendAsync(request, cts.Token);
+                    if (!response.IsSuccessStatusCode) continue;
+
+                    var bytes = await response.Content.ReadAsByteArrayAsync(cts.Token);
+                    if (bytes.Length < 100) continue;
+
                     var stream = new Windows.Storage.Streams.InMemoryRandomAccessStream();
                     await stream.WriteAsync(bytes.AsBuffer());
                     stream.Seek(0);
-                    var bitmap = new BitmapImage { DecodePixelWidth = 80, DecodePixelHeight = 80 };
+
+                    var bitmap = new BitmapImage { DecodePixelWidth = 96, DecodePixelHeight = 96 };
                     await bitmap.SetSourceAsync(stream);
-                    DispatcherQueue.TryEnqueue(() => { AvatarImage.Source = bitmap; AvatarImage.Visibility = Visibility.Visible; DefaultAvatarIcon.Visibility = Visibility.Collapsed; });
+
+                    DispatcherQueue.TryEnqueue(() =>
+                    {
+                        AvatarImage.Source = bitmap;
+                        AvatarImage.Visibility = Visibility.Visible;
+                        DefaultAvatarIcon.Visibility = Visibility.Collapsed;
+                    });
                     return;
                 }
+                catch
+                {
+                    // 这家不行换下一家
+                }
             }
-            catch { }
 
-            DispatcherQueue.TryEnqueue(() => ShowDefaultAvatar());
+            ShowDefaultAvatar();
         }
 
         private void ShowDefaultAvatar()
@@ -291,10 +377,68 @@ namespace WinUi3_Minecraft_Launcher
             profileSelectorPanel.Children.Add(new TextBlock { Text = "选择角色：" }); profileSelectorPanel.Children.Add(profileCombo); profileSelectorPanel.Children.Add(confirmProfileBtn);
 
             var thirdPartyStatusText = new TextBlock { FontSize = 12, TextWrapping = TextWrapping.Wrap, Visibility = AccountService.Current.Type == AccountType.ThirdParty ? Visibility.Visible : Visibility.Collapsed, Text = "输入账号密码后登录。" };
-            var msHint = new TextBlock { Text = "⚠️ 微软正版暂未配置。", FontSize = 12, Visibility = AccountService.Current.Type == AccountType.Microsoft ? Visibility.Visible : Visibility.Collapsed };
+            // ===== 微软正版面板 =====
+            bool msVisible = AccountService.Current.Type == AccountType.Microsoft;
+
+            var msStatusText = new TextBlock
+            {
+                Text = AccountService.Current.Type == AccountType.Microsoft && !string.IsNullOrEmpty(AccountService.Current.AccessToken)
+                    ? $"已登录：{AccountService.Current.Username}"
+                    : "点击下面按钮，浏览器会打开授权页面；把显示的代码填进去即可。",
+                FontSize = 12,
+                TextWrapping = TextWrapping.Wrap,
+                Visibility = msVisible ? Visibility.Visible : Visibility.Collapsed
+            };
+
+            var msCodeText = new TextBlock
+            {
+                Text = "",
+                FontSize = 26,
+                FontWeight = new Windows.UI.Text.FontWeight(700),
+                FontFamily = new FontFamily("Consolas"),
+                IsTextSelectionEnabled = true,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                CharacterSpacing = 80,          // 八位码拉开一点，好念也好对
+                Visibility = Visibility.Collapsed
+            };
+
+            var msCopyBtn = new Button
+            {
+                Content = "📋 复制代码",
+                Height = 32,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Visibility = Visibility.Collapsed
+            };
+            msCopyBtn.Click += (s2, e2) =>
+            {
+                if (TryCopyText(msCodeText.Text))
+                    msStatusText.Text = $"代码 {msCodeText.Text} 已复制，粘贴到浏览器页面即可。";
+                else
+                    msStatusText.Text = $"复制失败，请手动选中代码 {msCodeText.Text}。";
+            };
+
+            var msLoginBtn = new Button
+            {
+                Content = "🔑 使用 Microsoft 账号登录",
+                Height = 40,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                Visibility = msVisible ? Visibility.Visible : Visibility.Collapsed
+            };
+
+            if (!ConfigService.Load().ExperimentalMsAuth)
+            {
+                msLoginBtn.IsEnabled = false;
+                msStatusText.Text = "「设置 > 实验性」里关闭了正版验证，打开开关后才能登录微软账户。";
+            }
+
+            var msPanel = new StackPanel { Spacing = 8 };
+            msPanel.Children.Add(msStatusText);
+            msPanel.Children.Add(msCodeText);
+            msPanel.Children.Add(msCopyBtn);
+            msPanel.Children.Add(msLoginBtn);
 
             var panel = new StackPanel { Spacing = 12, MinWidth = 440 };
-            panel.Children.Add(typeCombo); panel.Children.Add(usernameBox); panel.Children.Add(authServerBox); panel.Children.Add(emailBox); panel.Children.Add(passwordBox); panel.Children.Add(thirdPartyLoginBtn); panel.Children.Add(profileSelectorPanel); panel.Children.Add(thirdPartyStatusText); panel.Children.Add(msHint);
+            panel.Children.Add(typeCombo); panel.Children.Add(usernameBox); panel.Children.Add(authServerBox); panel.Children.Add(emailBox); panel.Children.Add(passwordBox); panel.Children.Add(thirdPartyLoginBtn); panel.Children.Add(profileSelectorPanel); panel.Children.Add(thirdPartyStatusText); panel.Children.Add(msPanel);
 
             string pendingApiRoot = "", pendingAccessToken = "", pendingClientToken = "";
             List<ThirdPartyProfile> pendingProfiles = new();
@@ -338,6 +482,90 @@ namespace WinUi3_Minecraft_Launcher
                 finally { confirmProfileBtn.IsEnabled = true; }
             };
 
+            msLoginBtn.Click += async (s, ee) =>
+            {
+                msLoginBtn.IsEnabled = false;
+                msCodeText.Visibility = Visibility.Visible;
+                msCodeText.Text = "获取中…";
+                msStatusText.Text = "⏳ 正在向微软申请登录代码…";
+
+                using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(10));
+
+                try
+                {
+                    var result = await MicrosoftAuthService.LoginAsync(
+                        msg => DispatcherQueue.TryEnqueue(() => msStatusText.Text = msg),
+                        (code, uri) => DispatcherQueue.TryEnqueue(async () =>
+                        {
+                            msCodeText.Text = code;
+                            msCodeText.Visibility = Visibility.Visible;
+                            msCopyBtn.Visibility = Visibility.Visible;
+
+                            // 先抢一次剪贴板，偶尔会被别的程序占住，等一下再补一次
+                            var copied = TryCopyText(code);
+                            if (!copied)
+                            {
+                                await Task.Delay(150);
+                                copied = TryCopyText(code);
+                            }
+
+                            msStatusText.Text = copied
+                                ? $"代码 {code} 已自动复制，1 秒后打开授权页…"
+                                : $"代码是 {code}，1 秒后打开授权页…";
+
+                            // 别抢焦点抢太快：先让代码和"已复制"提示落地，再叫浏览器出来
+                            await Task.Delay(1000);
+
+                            msStatusText.Text = copied
+                                ? $"已打开浏览器，直接 Ctrl+V 粘贴代码 {code}"
+                                : $"已打开浏览器，请输入代码 {code}";
+
+                            _ = LaunchBrowser(uri);
+                        }),
+                        cts.Token);
+
+                    if (result != null && !string.IsNullOrEmpty(result.AccessToken))
+                    {
+                        _msaRefreshToken = result.RefreshToken;
+
+                        AccountService.Current.Type = AccountType.Microsoft;
+                        AccountService.Current.Username = result.Username;
+                        AccountService.Current.Uuid = result.Uuid;
+                        AccountService.Current.AccessToken = result.AccessToken;
+                        AccountService.Current.AuthServerUrl = "";
+
+                        typeCombo.SelectedIndex = (int)AccountType.Microsoft;
+                        SaveAccountConfig();
+
+                        msCodeText.Visibility = Visibility.Collapsed;
+                        msCopyBtn.Visibility = Visibility.Collapsed;
+                        msStatusText.Text = $"✅ 已登录：{result.Username}";
+                    }
+                    else
+                    {
+                        msStatusText.Text = "登录已取消或失败，可重新点击登录。";
+                        msCodeText.Visibility = Visibility.Collapsed;
+                        msCopyBtn.Visibility = Visibility.Collapsed;
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    msStatusText.Text = "登录已超时（10 分钟），请重试。";
+                    msCodeText.Visibility = Visibility.Collapsed;
+                    msCopyBtn.Visibility = Visibility.Collapsed;
+                }
+                catch (Exception ex)
+                {
+                    msStatusText.Text = $"❌ 登录失败：{ex.Message}";
+                    msCodeText.Visibility = Visibility.Collapsed;
+                    msCopyBtn.Visibility = Visibility.Collapsed;
+                }
+                finally
+                {
+                    msLoginBtn.IsEnabled = true;
+                }
+            };
+
             typeCombo.SelectionChanged += (s, ee) =>
             {
                 int idx = typeCombo.SelectedIndex;
@@ -347,7 +575,13 @@ namespace WinUi3_Minecraft_Launcher
                 passwordBox.Visibility = idx == 2 ? Visibility.Visible : Visibility.Collapsed;
                 thirdPartyLoginBtn.Visibility = idx == 2 ? Visibility.Visible : Visibility.Collapsed;
                 thirdPartyStatusText.Visibility = idx == 2 ? Visibility.Visible : Visibility.Collapsed;
-                msHint.Visibility = idx == 1 ? Visibility.Visible : Visibility.Collapsed;
+                msStatusText.Visibility = idx == 1 ? Visibility.Visible : Visibility.Collapsed;
+                msLoginBtn.Visibility = idx == 1 ? Visibility.Visible : Visibility.Collapsed;
+                if (idx != 1)
+                {
+                    msCodeText.Visibility = Visibility.Collapsed;
+                    msCopyBtn.Visibility = Visibility.Collapsed;
+                }
                 if (idx != 2) profileSelectorPanel.Visibility = Visibility.Collapsed;
             };
 
@@ -363,6 +597,15 @@ namespace WinUi3_Minecraft_Launcher
                 else if (newType == AccountType.ThirdParty)
                 {
                     AccountService.Current.Type = AccountType.ThirdParty; AccountService.Current.AuthServerUrl = authServerBox.Text.Trim();
+                }
+                else if (newType == AccountType.Microsoft)
+                {
+                    if (string.IsNullOrEmpty(AccountService.Current.AccessToken))
+                    {
+                        await ShowMessageAsync("还没登录", "请先在弹窗里点「使用 Microsoft 账号登录」完成授权，再点保存。");
+                        return;
+                    }
+                    AccountService.Current.Type = AccountType.Microsoft;
                 }
                 SaveAccountConfig();
             }
@@ -398,6 +641,13 @@ namespace WinUi3_Minecraft_Launcher
 
         private async void LaunchButton_Click(object sender, RoutedEventArgs e)
         {
+            if (AccountService.Current.Type == AccountType.Microsoft && !ConfigService.Load().ExperimentalMsAuth)
+            {
+                await ShowMessageAsync("正版验证已关闭",
+                    "「设置 > 实验性」里关闭了微软正版验证。\n\n想用正版启动，先到那里重新打开开关；或者把账户换成离线账户。");
+                return;
+            }
+
             if (string.IsNullOrEmpty(LauncherState.CurrentMinecraftPath) || string.IsNullOrEmpty(LauncherState.CurrentVersionName))
             {
                 await ShowMessageAsync("提示", "请先选择版本！");
@@ -438,12 +688,32 @@ namespace WinUi3_Minecraft_Launcher
                 LauncherState.JavaPath = javaPath;
                 var config = ConfigService.Load();
 
+                // 正版话：启动前先换一张新鲜令牌，避免 24 小时过期导致 Invalid session
+                if (AccountService.Current.Type == AccountType.Microsoft)
+                {
+                    await RefreshTokenBeforeLaunchAsync();
+                }
+
                 var process = await GameLauncher.LaunchAsync(LauncherState.CurrentMinecraftPath!, LauncherState.CurrentVersionName!, LauncherState.MaxRamMb, config, msg => { }, progress, token);
+                if (process == null) throw new Exception("构建游戏进程失败。");
+
+                // 进度条别急着收：等 Minecraft 窗口真的出现再关
+                LaunchProgressBar.IsIndeterminate = true;
+                ProgressTitleText.Text = "等待游戏窗口";
+                ProgressDetailText.Text = "游戏进程已创建，正在等待 Minecraft 窗口出现…";
+
+                bool appeared = await WaitForGameWindowAsync(process, TimeSpan.FromSeconds(90), token);
+
                 ProgressOverlay.Visibility = Visibility.Collapsed;
 
                 if (config.LauncherVisibility == 1)
                 {
                     _appWindow?.Hide();
+                }
+
+                if (!appeared)
+                {
+                    await ShowMessageAsync("启动提示", "游戏进程仍在运行，但 90 秒内没有检测到窗口。\n\n可能是加载 Mod 较慢，稍等即可；如果一直没有窗口，请检查 Java 或日志。");
                 }
             }
             catch (OperationCanceledException)
@@ -482,6 +752,73 @@ namespace WinUi3_Minecraft_Launcher
                 _launchCts?.Dispose();
                 _launchCts = null;
             }
+        }
+
+        /// <summary>
+        /// 启动前强制换一张新令牌。失败不中断：还有旧 token 就继续试，
+        /// 一个都没有才让 GameLauncher 抛「请先完成微软登录」。
+        /// </summary>
+        private async Task RefreshTokenBeforeLaunchAsync()
+        {
+            ProgressTitleText.Text = "正在刷新正版令牌";
+            ProgressDetailText.Text = "向微软请求新的启动令牌…";
+            LaunchProgressBar.IsIndeterminate = true;
+
+            bool ok = false;
+            try
+            {
+                if (!string.IsNullOrWhiteSpace(_msaRefreshToken))
+                {
+                    var r = await MicrosoftAuthService.RefreshAsync(_msaRefreshToken, _ => { });
+
+                    if (!string.IsNullOrWhiteSpace(r.RefreshToken)) _msaRefreshToken = r.RefreshToken;
+
+                    AccountService.Current.Username = r.Username;
+                    AccountService.Current.Uuid = r.Uuid;
+                    AccountService.Current.AccessToken = r.AccessToken;
+                    AccountService.Current.AuthServerUrl = "";
+                    SaveAccountConfig();
+                    ok = true;
+                }
+                else
+                {
+                    ok = !string.IsNullOrEmpty(AccountService.Current.AccessToken);
+                }
+            }
+            catch
+            {
+                // 刷新失败但还有旧令牌 → 继续启动
+                ok = !string.IsNullOrEmpty(AccountService.Current.AccessToken);
+            }
+
+            ProgressDetailText.Text = ok
+                ? $"令牌已就绪：{AccountService.Current.Username}"
+                : "令牌刷新失败，改用现有令牌启动。";
+            LaunchProgressBar.IsIndeterminate = false;
+        }
+
+        /// <summary>
+        /// 轮询等游戏窗口出现。进程提前退出会立刻报错，超时就返回 false（不判失败）。
+        /// </summary>
+        private static async Task<bool> WaitForGameWindowAsync(Process process, TimeSpan timeout, CancellationToken token)
+        {
+            var sw = Stopwatch.StartNew();
+            while (sw.Elapsed < timeout)
+            {
+                token.ThrowIfCancellationRequested();
+
+                try { process.Refresh(); } catch { }
+
+                if (process.HasExited)
+                    throw new Exception($"游戏进程已退出（退出码 {process.ExitCode}），可能是 Java 或 Mod 报错，请查看日志。");
+
+                if (process.MainWindowHandle != IntPtr.Zero)
+                    return true;
+
+                await Task.Delay(300, token);
+            }
+
+            return false;
         }
 
         private void CancelLaunch_Click(object sender, RoutedEventArgs e) { CancelLaunchButton.IsEnabled = false; ProgressTitleText.Text = "正在取消..."; _launchCts?.Cancel(); }
@@ -726,13 +1063,14 @@ namespace WinUi3_Minecraft_Launcher
         private const string EulaText =
             """
             WML (WinUI3 Minecraft Launcher) 最终用户许可协议 (EULA)
-            最后更新日期：2026年11月26日
+            最后更新日期：2026年10月25日
             感谢您选择WML启动器！在开始探索方块世界之前，请您（以下简称“用户”）仔细阅读并充分理解本协议的全部内容。
             您下载、安装、运行或使用本软件，即视为您已阅读、理解并同意接受本协议的所有条款。如果您不同意本协议的任何内容，请立即停止使用并删除本软件。
             1. 开源协议与授权
             1.1 本软件是免费、开源的软件。本软件的全部源代码均依据 GNU Affero General Public License v3.0 (AGPL-3.0) 协议进行授权。
             1.2 您享有 AGPL-3.0 协议赋予您的一切权利，包括但不限于：运行、学习、修改本软件，以及再分发本软件（无论是免费还是商业分发）。
             1.3 Copyleft 声明：如果您修改了本软件的源代码并进行分发，您必须以相同的 AGPL-3.0 协议公开您修改后的完整源代码，并保留原作者（WML 开发团队）的署名权。您不能将本软件的衍生作品闭源或作为专有软件发布。
+            1.4 网络使用条款（AGPL 第 13 条）：如果您修改本软件并将其作为网络服务提供给他人使用（例如搭建在线启动器、云游戏平台或远程调用本软件功能的服务），您必须向这些使用者提供您修改后的完整源代码。
             2. 非官方声明与商标
             2.1 本软件是一个第三方、非官方的 Minecraft 启动器。
             2.2 本软件与 Mojang Studios、Microsoft、Fabric、Forge、NeoForge、Modrinth 及其附属机构没有任何隶属、赞助或背书关系。
@@ -752,7 +1090,7 @@ namespace WinUi3_Minecraft_Launcher
             5.1 利用本软件从事任何违反您所在国家/地区法律法规的行为。
             5.2 修改并分发本软件时，恶意植入木马、病毒、后门程序、流氓软件或恶意扣费代码。
             5.3 移除、隐藏或篡改本软件原作者及 AGPL-3.0 协议的版权声明。
-            5.4 在未经授权的情况下，将本软件用于商业牟利。
+            5.4 在未经授权的情况下，将本软件用于商业牟利（注：AGPL-3.0 允许收费分发，但您必须提供对应源码且不得限制他人免费获取）。
             6. 协议变更
             本软件开发者保留随时修改本协议的权利。协议修改后，将在项目 GitHub 仓库中公布。您继续使用本软件即视为接受修改后的协议。如果您不同意修改后的内容，请立即停止使用。
             7. 联系我们
@@ -771,6 +1109,216 @@ namespace WinUi3_Minecraft_Launcher
                     case "Page3": ContentFrame.Navigate(typeof(Page3)); break;
                     case "Page6": ContentFrame.Navigate(typeof(Page6)); break;
                 }
+
+                UpdateNavSelection(pageName);
+            }
+        }
+
+        /// <summary>
+        /// 顶部导航的选中态：白底胶囊 + 强调色字，其余透明 + 次要色。
+        /// tag 传 "Page1"~"Page6"，不认识的就不高亮。
+        /// </summary>
+        private void UpdateNavSelection(string? tag)
+        {
+            try
+            {
+                var items = new (Button Btn, string Tag)[]
+                {
+                    (NavLaunchButton, "Page1"),
+                    (DownloadNavButton, "Page2"),
+                    (NavManageButton, "Page3"),
+                    (NavMoreButton, "Page6")
+                };
+
+                var accent = GetThemeColor(ConfigService.Load().ThemeColorIndex);
+                var normal = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
+
+                foreach (var (btn, t) in items)
+                {
+                    if (btn == null) continue;
+
+                    var on = string.Equals(t, tag, StringComparison.OrdinalIgnoreCase);
+
+                    btn.Background = on
+                        ? new SolidColorBrush(Microsoft.UI.Colors.White)
+                        : new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+
+                    var brush = on ? new SolidColorBrush(accent) : normal;
+                    btn.Foreground = brush;
+
+                    // TextBlock / FontIcon 不会自动继承 Button 的前景色，得挨个刷一遍，
+                    // 否则白底胶囊上会是一片白字，等于空的。
+                    if (btn.Content is Panel panel)
+                    {
+                        foreach (var child in panel.Children)
+                        {
+                            switch (child)
+                            {
+                                case TextBlock tb:
+                                    tb.Foreground = brush;
+                                    break;
+                                case FontIcon fi:
+                                    fi.Foreground = brush;
+                                    break;
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
+        }
+
+        /// <summary>页面自己跳转（比如「管理版本」按钮进 Page1）时，也跟着亮对应的导航项。</summary>
+        private void ContentFrame_Navigated(object sender, NavigationEventArgs e)
+        {
+            var tag = e.SourcePageType == typeof(Page2) ? "Page2"
+                    : e.SourcePageType == typeof(Page3) ? "Page3"
+                    : e.SourcePageType == typeof(Page6) ? "Page6"
+                    : "Page1";
+
+            UpdateNavSelection(tag);
+        }
+
+        /// <summary>
+        /// 把文本塞进系统剪贴板。Flush() 是为了程序切走/关闭后内容还在。
+        /// </summary>
+        private static bool TryCopyText(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return false;
+
+            try
+            {
+                var dp = new DataPackage();
+                dp.SetText(text);
+                Clipboard.SetContent(dp);
+                Clipboard.Flush();
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Release/绿色版下没有 MSIX 清单，任务栏和标题栏会是白纸图标。
+        /// 这里把 Assets 里的 PNG 现场转成 .ico 再交给 AppWindow.SetIcon。
+        /// </summary>
+        private async Task ApplyAppIconAsync()
+        {
+            try
+            {
+                var baseDir = AppContext.BaseDirectory;
+
+                var source = new[]
+                {
+                    Path.Combine(baseDir, "Assets", "Square44x44Logo.scale-200.png"),
+                    Path.Combine(baseDir, "Assets", "Square150x150Logo.scale-200.png"),
+                    Path.Combine(baseDir, "Assets", "Logo.png"),
+                    Path.Combine(baseDir, "Logo.png")
+                }.FirstOrDefault(File.Exists);
+
+                if (source == null) return;
+
+                var cacheDir = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WML");
+                Directory.CreateDirectory(cacheDir);
+
+                var icoPath = Path.Combine(cacheDir, "app.ico");
+
+                if (!File.Exists(icoPath) || File.GetLastWriteTimeUtc(icoPath) < File.GetLastWriteTimeUtc(source))
+                    await PngToIcoAsync(source, icoPath);
+
+                _appWindow?.SetIcon(icoPath);
+            }
+            catch
+            {
+                // 图标搞不出来也不影响使用
+            }
+        }
+
+        /// <summary>PNG → 单张 256×256、32 位 BGRA 的 ICO（BMP 存法，兼容性最好）。</summary>
+        private static async Task PngToIcoAsync(string pngPath, string icoPath)
+        {
+            const int size = 256;
+
+            using var fileStream = File.OpenRead(pngPath);
+            var decoder = await BitmapDecoder.CreateAsync(fileStream.AsRandomAccessStream());
+
+            var transform = new BitmapTransform
+            {
+                ScaledWidth = size,
+                ScaledHeight = size,
+                InterpolationMode = BitmapInterpolationMode.Cubic
+            };
+
+            var pixelData = await decoder.GetPixelDataAsync(
+                BitmapPixelFormat.Bgra8,
+                BitmapAlphaMode.Straight,
+                transform,
+                ExifOrientationMode.IgnoreExifOrientation,
+                ColorManagementMode.DoNotColorManage);
+
+            var pixels = pixelData.DetachPixelData();
+
+            var maskRowBytes = ((size + 31) / 32) * 4;   // 每行 1 bit/像素，4 字节对齐
+            var maskBytes = maskRowBytes * size;
+            var imageBytes = 40 + pixels.Length + maskBytes;
+
+            using var ms = new MemoryStream();
+            using var bw = new BinaryWriter(ms);
+
+            // ICONDIR
+            bw.Write((ushort)0);        // reserved
+            bw.Write((ushort)1);        // type = icon
+            bw.Write((ushort)1);        // count
+
+            // ICONDIRENTRY（256 在这里写 0）
+            bw.Write((byte)0);
+            bw.Write((byte)0);
+            bw.Write((byte)0);          // 调色板数
+            bw.Write((byte)0);
+            bw.Write((ushort)1);        // planes
+            bw.Write((ushort)32);       // bpp
+            bw.Write(imageBytes);
+            bw.Write(22);               // 数据偏移
+
+            // BITMAPINFOHEADER：高度要写两倍（XOR + AND）
+            bw.Write(40);
+            bw.Write(size);
+            bw.Write(size * 2);
+            bw.Write((ushort)1);
+            bw.Write((ushort)32);
+            bw.Write(0);                // BI_RGB
+            bw.Write(pixels.Length + maskBytes);
+            bw.Write(0);
+            bw.Write(0);
+            bw.Write(0);
+            bw.Write(0);
+
+            // 像素自下而上
+            var stride = size * 4;
+            for (var y = size - 1; y >= 0; y--)
+                bw.Write(pixels, y * stride, stride);
+
+            // AND 掩码全 0，透明度交给 alpha 通道
+            bw.Write(new byte[maskBytes]);
+
+            bw.Flush();
+
+            await File.WriteAllBytesAsync(icoPath, ms.ToArray());
+        }
+
+        /// <summary>用系统默认浏览器打开授权页，失败时把地址回显到状态栏。</summary>
+        private async Task LaunchBrowser(string url)
+        {
+            try
+            {
+                await Windows.System.Launcher.LaunchUriAsync(new Uri(url));
+            }
+            catch
+            {
+                // 打不开浏览器就算了，用户还能手动复制地址
             }
         }
     }
