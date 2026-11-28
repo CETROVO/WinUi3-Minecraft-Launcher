@@ -1,4 +1,4 @@
-<Window
+﻿<Window
     x:Class="WinUi3_Minecraft_Launcher.MainWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -9,143 +9,143 @@
     Title="WML 启动器">
 
 
-	<Grid>
-		<Grid.Resources>
-			<Style x:Key="NavPillStyle" TargetType="Button">
-				<Setter Property="Background" Value="Transparent"/>
-				<Setter Property="BorderThickness" Value="0"/>
-				<Setter Property="Height" Value="30"/>
-				<Setter Property="MinWidth" Value="0"/>
-				<Setter Property="CornerRadius" Value="15"/>
-				<Setter Property="Padding" Value="14,0"/>
-				<Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}"/>
-			</Style>
-		</Grid.Resources>
+    <Grid>
+        <Grid.Resources>
+            <Style x:Key="NavPillStyle" TargetType="Button">
+                <Setter Property="Background" Value="Transparent"/>
+                <Setter Property="BorderThickness" Value="0"/>
+                <Setter Property="Height" Value="30"/>
+                <Setter Property="MinWidth" Value="0"/>
+                <Setter Property="CornerRadius" Value="15"/>
+                <Setter Property="Padding" Value="14,0"/>
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}"/>
+            </Style>
+        </Grid.Resources>
 
-		<Grid.RowDefinitions>
-			<RowDefinition Height="48" />
-			<RowDefinition Height="*" />
-		</Grid.RowDefinitions>
-		<Grid.ColumnDefinitions>
-			<ColumnDefinition Width="260" />
-			<ColumnDefinition Width="*" />
-		</Grid.ColumnDefinitions>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="48" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="260" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
 
-		<!-- 标题栏着色的底：铺满整行（含右侧三件套下面那 140px），放在 AppTitleBar 背后 -->
-		<Rectangle x:Name="TitleBarTintRect" Grid.Row="0" Grid.ColumnSpan="2" Fill="#00000000" IsHitTestVisible="False"/>
+        <!-- 标题栏着色的底：铺满整行（含右侧三件套下面那 140px），放在 AppTitleBar 背后 -->
+        <Rectangle x:Name="TitleBarTintRect" Grid.Row="0" Grid.ColumnSpan="2" Fill="#00000000" IsHitTestVisible="False"/>
 
-		<!-- 顶部栏 -->
-		<Grid x:Name="AppTitleBar" Grid.Row="0" Grid.ColumnSpan="2" Background="Transparent" Margin="0,0,140,0">
-			<StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="16,0,0,0" Spacing="8">
-				<FontIcon Glyph="&#xE7FC;" FontSize="20" Foreground="#0078D4"/>
-				<TextBlock Text="WML 启动器" FontSize="14" FontWeight="SemiBold"
+        <!-- 顶部栏 -->
+        <Grid x:Name="AppTitleBar" Grid.Row="0" Grid.ColumnSpan="2" Background="Transparent" Margin="0,0,140,0">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="16,0,0,0" Spacing="8">
+                <FontIcon Glyph="&#xE7FC;" FontSize="20" Foreground="#0078D4"/>
+                <TextBlock Text="WML 启动器" FontSize="14" FontWeight="SemiBold"
                            Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center"/>
-			</StackPanel>
+            </StackPanel>
 
-			<!-- 顶部导航：选中项是白底蓝字的胶囊，其余透明 -->
-			<StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="4">
-				<Button x:Name="NavLaunchButton" Tag="Page1" Click="NavButton_Click" Style="{StaticResource NavPillStyle}">
-					<StackPanel Orientation="Horizontal" Spacing="6">
-						<FontIcon Glyph="&#xE768;" FontSize="14"/>
-						<TextBlock Text="启动" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
-					</StackPanel>
-				</Button>
-				<Button x:Name="DownloadNavButton" Tag="Page2" Click="NavButton_Click" Style="{StaticResource NavPillStyle}">
-					<StackPanel Orientation="Horizontal" Spacing="6">
-						<FontIcon Glyph="&#xE896;" FontSize="14"/>
-						<TextBlock Text="下载" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
-					</StackPanel>
-				</Button>
-				<Button x:Name="NavManageButton" Tag="Page3" Click="NavButton_Click" Style="{StaticResource NavPillStyle}">
-					<StackPanel Orientation="Horizontal" Spacing="6">
-						<FontIcon Glyph="&#xE713;" FontSize="14"/>
-						<TextBlock Text="管理" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
-					</StackPanel>
-				</Button>
-				<Button x:Name="NavMoreButton" Tag="Page6" Click="NavButton_Click" Style="{StaticResource NavPillStyle}">
-					<StackPanel Orientation="Horizontal" Spacing="6">
-						<FontIcon Glyph="&#xE712;" FontSize="14"/>
-						<TextBlock Text="更多" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
-					</StackPanel>
-				</Button>
-			</StackPanel>
+            <!-- 顶部导航：选中项是白底蓝字的胶囊，其余透明 -->
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="4">
+                <Button x:Name="NavLaunchButton" Tag="Page1" Click="NavButton_Click" Style="{StaticResource NavPillStyle}">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon Glyph="&#xE768;" FontSize="14"/>
+                        <TextBlock Text="启动" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+                <Button x:Name="DownloadNavButton" Tag="Page2" Click="NavButton_Click" Style="{StaticResource NavPillStyle}">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon Glyph="&#xE896;" FontSize="14"/>
+                        <TextBlock Text="下载" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+                <Button x:Name="NavManageButton" Tag="Page3" Click="NavButton_Click" Style="{StaticResource NavPillStyle}">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon Glyph="&#xE713;" FontSize="14"/>
+                        <TextBlock Text="管理" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+                <Button x:Name="NavMoreButton" Tag="Page6" Click="NavButton_Click" Style="{StaticResource NavPillStyle}">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon Glyph="&#xE712;" FontSize="14"/>
+                        <TextBlock Text="更多" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+            </StackPanel>
 
-			<StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Spacing="10" Margin="0,0,16,0">
-				<Button Click="AccountButton_Click" Background="Transparent" BorderThickness="0" Padding="8" CornerRadius="4" ToolTipService.ToolTip="账户管理">
-					<FontIcon Glyph="&#xE77B;" FontSize="16" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-				</Button>
-				<Button Click="SettingsButton_Click" Background="Transparent" BorderThickness="0" Padding="8" CornerRadius="4" ToolTipService.ToolTip="设置">
-					<FontIcon Glyph="&#xE713;" FontSize="16" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-				</Button>
-			</StackPanel>
-		</Grid>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Spacing="10" Margin="0,0,16,0">
+                <Button Click="AccountButton_Click" Background="Transparent" BorderThickness="0" Padding="8" CornerRadius="4" ToolTipService.ToolTip="账户管理">
+                    <FontIcon Glyph="&#xE77B;" FontSize="16" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                </Button>
+                <Button Click="SettingsButton_Click" Background="Transparent" BorderThickness="0" Padding="8" CornerRadius="4" ToolTipService.ToolTip="设置">
+                    <FontIcon Glyph="&#xE713;" FontSize="16" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                </Button>
+            </StackPanel>
+        </Grid>
 
-		<!-- 左侧边栏 -->
-		<Grid Grid.Row="1" Grid.Column="0" Background="{ThemeResource LayerFillColorDefaultBrush}" Padding="20">
-			<Grid.RowDefinitions>
-				<RowDefinition Height="Auto" />
-				<RowDefinition Height="*" />
-				<RowDefinition Height="Auto" />
-			</Grid.RowDefinitions>
+        <!-- 左侧边栏 -->
+        <Grid Grid.Row="1" Grid.Column="0" Background="{ThemeResource LayerFillColorDefaultBrush}" Padding="20">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
 
-			<Button Grid.Row="0" Click="AccountButton_Click" Background="Transparent" BorderThickness="0" Padding="0" HorizontalAlignment="Center">
-				<StackPanel HorizontalAlignment="Center" Spacing="10" Margin="0,20,0,0">
-					<!-- 头像区 -->
-					<Border Width="80" Height="80" CornerRadius="40" Background="{ThemeResource ControlFillColorDefaultBrush}" BorderThickness="0">
-						<Grid>
-							<FontIcon x:Name="DefaultAvatarIcon" Glyph="&#xE77B;" FontSize="40" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-							<Image x:Name="AvatarImage" Stretch="UniformToFill" Visibility="Collapsed"/>
-						</Grid>
-					</Border>
+            <Button Grid.Row="0" Click="AccountButton_Click" Background="Transparent" BorderThickness="0" Padding="0" HorizontalAlignment="Center">
+                <StackPanel HorizontalAlignment="Center" Spacing="10" Margin="0,20,0,0">
+                    <!-- 头像区 -->
+                    <Border Width="80" Height="80" CornerRadius="40" Background="{ThemeResource ControlFillColorDefaultBrush}" BorderThickness="0">
+                        <Grid>
+                            <FontIcon x:Name="DefaultAvatarIcon" Glyph="&#xE77B;" FontSize="40" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                            <Image x:Name="AvatarImage" Stretch="UniformToFill" Visibility="Collapsed"/>
+                        </Grid>
+                    </Border>
 
-					<TextBlock x:Name="AccountNameText" Text="Steve" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-					<TextBlock x:Name="AccountTypeText" Text="离线账户" FontSize="12" HorizontalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-				</StackPanel>
-			</Button>
+                    <TextBlock x:Name="AccountNameText" Text="Steve" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                    <TextBlock x:Name="AccountTypeText" Text="离线账户" FontSize="12" HorizontalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                </StackPanel>
+            </Button>
 
-			<!-- 底部操作区 -->
-			<StackPanel Grid.Row="2" Spacing="15">
-				<!-- 当前版本卡片：纯展示，不跳转 -->
-				<Border Background="{ThemeResource ControlFillColorDefaultBrush}" CornerRadius="8" Padding="12,10"
+            <!-- 底部操作区 -->
+            <StackPanel Grid.Row="2" Spacing="15">
+                <!-- 当前版本卡片：纯展示，不跳转 -->
+                <Border Background="{ThemeResource ControlFillColorDefaultBrush}" CornerRadius="8" Padding="12,10"
                         HorizontalAlignment="Stretch">
-					<Grid>
-						<StackPanel Spacing="2">
-							<TextBlock Text="当前版本" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-							<TextBlock x:Name="CurrentVersionText" Text="未选择版本" FontSize="14" FontWeight="SemiBold"
+                    <Grid>
+                        <StackPanel Spacing="2">
+                            <TextBlock Text="当前版本" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                            <TextBlock x:Name="CurrentVersionText" Text="未选择版本" FontSize="14" FontWeight="SemiBold" 
                                        TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"
                                        Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-						</StackPanel>
-					</Grid>
-				</Border>
+                        </StackPanel>
+                    </Grid>
+                </Border>
 
-				<Button x:Name="LaunchButton" Content="启动游戏" HorizontalAlignment="Stretch" Height="50"
-                        Background="#0078D4" Foreground="White" FontSize="18" FontWeight="Bold" CornerRadius="8"
+                <Button x:Name="LaunchButton" Content="启动游戏" HorizontalAlignment="Stretch" Height="50" 
+                        Background="#0078D4" Foreground="White" FontSize="18" FontWeight="Bold" CornerRadius="8" 
                         Click="LaunchButton_Click"/>
-			</StackPanel>
-		</Grid>
+            </StackPanel>
+        </Grid>
 
-		<!-- 右侧主内容 -->
-		<Grid Grid.Row="1" Grid.Column="1" Background="Transparent" Padding="30">
-			<!-- 个性化背景层：导入的图片铺满 + 极淡的主题色调；不参与命中测试 -->
-			<Grid x:Name="ContentBackgroundLayer" Margin="-30" IsHitTestVisible="False">
-				<Image x:Name="WindowBackgroundImage" Stretch="UniformToFill" Opacity="0.45" Visibility="Collapsed"/>
-				<Rectangle x:Name="ContentTintRect" Fill="#00000000"/>
-			</Grid>
-			<Frame x:Name="ContentFrame" />
-		</Grid>
+        <!-- 右侧主内容 -->
+        <Grid Grid.Row="1" Grid.Column="1" Background="Transparent" Padding="30">
+            <!-- 个性化背景层：导入的图片铺满 + 极淡的主题色调；不参与命中测试 -->
+            <Grid x:Name="ContentBackgroundLayer" Margin="-30" IsHitTestVisible="False">
+                <Image x:Name="WindowBackgroundImage" Stretch="UniformToFill" Opacity="0.45" Visibility="Collapsed"/>
+                <Rectangle x:Name="ContentTintRect" Fill="#00000000"/>
+            </Grid>
+            <Frame x:Name="ContentFrame" />
+        </Grid>
 
-		<!-- 启动进度浮层 -->
-		<Grid x:Name="ProgressOverlay" Grid.RowSpan="2" Grid.ColumnSpan="2" Background="#80000000" Visibility="Collapsed" Canvas.ZIndex="100">
-			<Border Background="{ThemeResource AcrylicInAppFillColorDefaultBrush}" CornerRadius="12" Padding="30" Width="460" HorizontalAlignment="Center" VerticalAlignment="Center" BorderThickness="1" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}">
-				<StackPanel Spacing="15">
-					<TextBlock x:Name="ProgressTitleText" Text="正在启动游戏..." FontSize="16" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-					<ProgressBar x:Name="LaunchProgressBar" Maximum="100" Value="0" Height="6" CornerRadius="3"/>
-					<TextBlock x:Name="ProgressDetailText" Text="准备中..." FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-					<StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10" Margin="0,5,0,0">
-						<Button x:Name="CancelLaunchButton" Content="取消启动" Click="CancelLaunch_Click" Height="32" Padding="16,0" CornerRadius="6"/>
-					</StackPanel>
-				</StackPanel>
-			</Border>
-		</Grid>
-	</Grid>
+        <!-- 启动进度浮层 -->
+        <Grid x:Name="ProgressOverlay" Grid.RowSpan="2" Grid.ColumnSpan="2" Background="#80000000" Visibility="Collapsed" Canvas.ZIndex="100">
+            <Border Background="{ThemeResource AcrylicInAppFillColorDefaultBrush}" CornerRadius="12" Padding="30" Width="460" HorizontalAlignment="Center" VerticalAlignment="Center" BorderThickness="1" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}">
+                <StackPanel Spacing="15">
+                    <TextBlock x:Name="ProgressTitleText" Text="正在启动游戏..." FontSize="16" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                    <ProgressBar x:Name="LaunchProgressBar" Maximum="100" Value="0" Height="6" CornerRadius="3"/>
+                    <TextBlock x:Name="ProgressDetailText" Text="准备中..." FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10" Margin="0,5,0,0">
+                        <Button x:Name="CancelLaunchButton" Content="取消启动" Click="CancelLaunch_Click" Height="32" Padding="16,0" CornerRadius="6"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Grid>
 </Window>

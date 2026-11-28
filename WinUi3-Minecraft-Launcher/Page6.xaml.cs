@@ -1,19 +1,13 @@
-using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
 using System;
 using System.Diagnostics;
 using System.IO;
-using Windows.UI;
 
 namespace WinUi3_Minecraft_Launcher
 {
     public sealed partial class Page6 : Page
     {
-        private static readonly SolidColorBrush NavSelectedBrush = new(Color.FromArgb(0x10, 0xFF, 0xFF, 0xFF));
-        private static readonly SolidColorBrush NavNormalBrush = new(Colors.Transparent);
-
         public Page6()
         {
             this.InitializeComponent();
@@ -46,17 +40,12 @@ namespace WinUi3_Minecraft_Launcher
             MoreContentScroll.Visibility = Visibility.Visible;
             TreasurePanel.Visibility = Visibility.Collapsed;
 
-            MoreNavItem.Background = NavSelectedBrush;
-            TreasureNavItem.Background = NavNormalBrush;
         }
 
         private void ShowTreasure()
         {
             MoreContentScroll.Visibility = Visibility.Collapsed;
             TreasurePanel.Visibility = Visibility.Visible;
-
-            MoreNavItem.Background = NavNormalBrush;
-            TreasureNavItem.Background = NavSelectedBrush;
 
             RefreshFlags();
         }

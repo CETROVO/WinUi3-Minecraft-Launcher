@@ -43,6 +43,7 @@ namespace WinUi3_Minecraft_Launcher
         public static string StatePath => Path.Combine(ConfigDir, "Config.json");
         public static string JavaDir => Path.Combine(Root, "Java");                // X:\WML\Java
         public static string BackgroundPath => Path.Combine(ConfigDir, "background.jpg");
+        public static string DefaultMinecraftDir => Path.Combine(Root, ".minecraft");   // X:\WML\.minecraft
 
         public static string LegacyConfigDirPath => LegacyConfigDir;
         public static string LegacyJavaDirPath => LegacyJavaDir;
@@ -201,8 +202,9 @@ namespace WinUi3_Minecraft_Launcher
     }
 
     /// <summary>
-    /// 藏在注册表里的功能开关：HKLM\SOFTWARE\WML，值类型 REG_DWORD，0 = 禁用，1 = 启用。
-    /// 这些开关只用于内测 / 开发，界面上不暴露任何入口；注册表读不到一律按 0 处理。
+    /// 藏在注册表里的功能开关：HKLM\SOFTWARE\WML，值类型 REG_DWORD。
+    /// 统一语义（所有 Disable* 开关都一样）：0 = 禁用隐藏（功能正常出现），1 = 启用隐藏（该功能被藏掉）；不写 / 读不到按 0 处理。
+    /// 这些开关只用于内测 / 开发，界面上不暴露任何入口。
     /// </summary>
     public static class FeatureFlags
     {
@@ -216,6 +218,9 @@ namespace WinUi3_Minecraft_Launcher
 
         /// <summary>1 = 启用新版「更多」页：左侧导航 + 百宝箱（开发调试用）。</summary>
         public static bool DisableNewMorePage => Read("DisableNewMorePage");
+
+        /// <summary>1 = 隐藏「离线皮肤」：设置里不出现这个分类，启动时也不套离线皮肤；0 = 正常出现。</summary>
+        public static bool DisableOfflineSkin => Read("DisableOfflineSkin");
 
         /// <summary>读一个 DWORD 开关，只有明确等于 1 才算启用。</summary>
         public static bool Read(string valueName)
@@ -244,7 +249,8 @@ namespace WinUi3_Minecraft_Launcher
         {
             return $"DisableDownload = {Bool(DisableDownload)}\n" +
                    $"DisableModrinthPack = {Bool(DisableModrinthPack)}\n" +
-                   $"DisableNewMorePage = {Bool(DisableNewMorePage)}";
+                   $"DisableNewMorePage = {Bool(DisableNewMorePage)}\n" +
+                   $"DisableOfflineSkin = {Bool(DisableOfflineSkin)}";
         }
 
         private static string Bool(bool v) => v ? "1（启用）" : "0（禁用）";
@@ -316,6 +322,8 @@ namespace WinUi3_Minecraft_Launcher
                         case "AllowAnonData": config.AllowAnonData = bool.Parse(val); break;
                         case "EulaAccepted": config.EulaAccepted = bool.Parse(val); break;
                         case "ExperimentalMsAuth": config.ExperimentalMsAuth = bool.Parse(val); break;
+                        case "OfflineSkinPath": config.OfflineSkinPath = val; break;
+                        case "OfflineSkinSlim": config.OfflineSkinSlim = bool.Parse(val); break;
                         case "ThemeColorIndex": config.ThemeColorIndex = int.Parse(val); break;
                         case "BackgroundImagePath": config.BackgroundImagePath = val; break;
                         case "BackgroundImageOpacity": config.BackgroundImageOpacity = double.Parse(val); break;
@@ -330,7 +338,39 @@ namespace WinUi3_Minecraft_Launcher
             }
             catch { }
 
+            EnsureDefaultMinecraft(config);
             return config;
+        }
+
+        /// <summary>
+        /// 一个 .minecraft 都没有的时候，自己在 系统盘\WML\.minecraft 建一个并登记进去，
+        /// 免得第一次打开启动器满屏红字让人无从下手。
+        /// </summary>
+        public static void EnsureDefaultMinecraft(AppConfig config)
+        {
+            try
+            {
+                if (config.Folders != null && config.Folders.Count > 0) return;
+
+                Directory.CreateDirectory(AppPaths.DefaultMinecraftDir);
+                Directory.CreateDirectory(Path.Combine(AppPaths.DefaultMinecraftDir, "versions"));
+
+                config.Folders ??= new();
+                config.Folders.Add(new FolderEntry
+                {
+                    Path = AppPaths.DefaultMinecraftDir,
+                    DisplayName = ".minecraft"
+                });
+
+                if (string.IsNullOrEmpty(config.ActiveFolderPath))
+                    config.ActiveFolderPath = AppPaths.DefaultMinecraftDir;
+
+                Save(config);
+            }
+            catch
+            {
+                // 建不了就算了，界面那边会提示手动添加
+            }
         }
 
         public static void Save(AppConfig config)
@@ -376,6 +416,8 @@ namespace WinUi3_Minecraft_Launcher
                     $"AllowAnonData={config.AllowAnonData}",
                     $"EulaAccepted={config.EulaAccepted}",
                     $"ExperimentalMsAuth={config.ExperimentalMsAuth}",
+                    $"OfflineSkinPath={config.OfflineSkinPath}",
+                    $"OfflineSkinSlim={config.OfflineSkinSlim}",
                     $"ThemeColorIndex={config.ThemeColorIndex}",
                     $"BackgroundImagePath={config.BackgroundImagePath}",
                     $"BackgroundImageOpacity={config.BackgroundImageOpacity}",

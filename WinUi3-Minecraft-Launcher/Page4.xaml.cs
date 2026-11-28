@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
@@ -28,11 +28,13 @@ namespace WinUi3_Minecraft_Launcher
         private string _minecraftPath = "";
         private string _versionDir = "";
         private string _gameVersion = "";
+        private InstanceSettings _instance = new();
+        private bool _loadingInstance;
 
         private readonly HttpClient Http = new HttpClient();
         private int _packsLoadToken = 0;
 
-        private List<string> _mainCategories = new() { "设置", "模组", "资源包", "光影包" };
+        private List<string> _mainCategories = new() { "设置", "实例设置", "模组", "资源包", "光影包" };
         public ObservableCollection<ModItem> Mods { get; set; } = new();
         public ObservableCollection<PackItem> Resourcepacks { get; set; } = new();
         public ObservableCollection<PackItem> Shaders { get; set; } = new();
@@ -64,6 +66,7 @@ namespace WinUi3_Minecraft_Launcher
             if (MainCategoryList.SelectedItem is not string category) return;
 
             SetupPanel.Visibility = Visibility.Collapsed;
+            InstancePanel.Visibility = Visibility.Collapsed;
             ModsPanel.Visibility = Visibility.Collapsed;
             ResourcepacksPanel.Visibility = Visibility.Collapsed;
             ShaderpacksPanel.Visibility = Visibility.Collapsed;
@@ -71,6 +74,11 @@ namespace WinUi3_Minecraft_Launcher
             if (category == "设置")
             {
                 SetupPanel.Visibility = Visibility.Visible;
+            }
+            else if (category == "实例设置")
+            {
+                InstancePanel.Visibility = Visibility.Visible;
+                LoadInstanceSettings();
             }
             else if (category == "模组")
             {
@@ -146,8 +154,11 @@ namespace WinUi3_Minecraft_Launcher
             if (string.IsNullOrEmpty(gameVersion)) gameVersion = _versionName;
             _gameVersion = gameVersion;
 
+            VersionIdInfoText.Text = _versionName;
+            GameVersionInfoText.Text = string.IsNullOrEmpty(gameVersion) ? "-" : gameVersion;
             LoaderInfoText.Text = loaderInfo;
             JavaInfoText.Text = javaVersion;
+            InfoPathText.Text = _versionDir;
             VersionSubtitleText.Text = $"{gameVersion} · {loaderInfo}";
 
             UpdateContentCounts();
@@ -450,6 +461,108 @@ namespace WinUi3_Minecraft_Launcher
         {
             if (this.Frame.CanGoBack) this.Frame.GoBack();
             else this.Frame.Navigate(typeof(Page1));
+        }
+
+        // ==================== 实例设置：读写 ====================
+
+        private void LoadInstanceSettings()
+        {
+            _loadingInstance = true;
+            try
+            {
+                _instance = InstanceSettings.Load(_versionDir);
+
+                InstanceEnabledCheckBox.IsChecked = _instance.Enabled;
+                InstanceCustomMemoryCheckBox.IsChecked = _instance.UseCustomMemory;
+                InstanceMemorySlider.Value = Math.Clamp(_instance.MaxRamMb, 1024, 32768);
+                InstanceMemoryText.Text = $"{(int)InstanceMemorySlider.Value} MB";
+                InstanceMemorySlider.IsEnabled = _instance.UseCustomMemory;
+                InstanceJvmArgsBox.Text = _instance.JvmArgs;
+                InstanceGameArgsBox.Text = _instance.GameArgs;
+                InstanceIsolationCheckBox.IsChecked = _instance.VersionIsolation;
+
+                FillInstanceJavaList(_instance.JavaPath);
+
+                InstanceBody.Opacity = _instance.Enabled ? 1 : 0.45;
+                InstanceBody.IsHitTestVisible = _instance.Enabled;
+
+                InstanceStateText.Text = _instance.Enabled
+                    ? "已启用：启动本版本时按这里的设置来。"
+                    : "未启用：使用「设置」页里的全局配置。";
+            }
+            catch { }
+            finally
+            {
+                _loadingInstance = false;
+            }
+        }
+
+        private void FillInstanceJavaList(string selected)
+        {
+            InstanceJavaComboBox.Items.Clear();
+            InstanceJavaComboBox.Items.Add(new ComboBoxItem { Content = "跟随全局设置", Tag = "" });
+
+            var javas = JavaFinder.FindAllJavas();
+            foreach (var java in javas)
+                InstanceJavaComboBox.Items.Add(new ComboBoxItem { Content = java, Tag = java });
+
+            var index = 0;
+            for (var i = 1; i < InstanceJavaComboBox.Items.Count; i++)
+            {
+                if (InstanceJavaComboBox.Items[i] is ComboBoxItem item &&
+                    string.Equals(item.Tag as string, selected, StringComparison.OrdinalIgnoreCase))
+                {
+                    index = i;
+                    break;
+                }
+            }
+
+            InstanceJavaComboBox.SelectedIndex = index;
+        }
+
+        private void Instance_Changed(object sender, RoutedEventArgs e) => SaveInstanceFromUI();
+
+        private void InstanceText_Changed(object sender, TextChangedEventArgs e) => SaveInstanceFromUI();
+
+        private void InstanceMemorySlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+        {
+            // XAML 解析阶段就会触发一次，此时后面的控件还没创建，必须判空
+            if (InstanceMemoryText is null || InstanceEnabledCheckBox is null) return;
+
+            InstanceMemoryText.Text = $"{(int)e.NewValue} MB";
+            SaveInstanceFromUI();
+        }
+
+        private void SaveInstanceFromUI()
+        {
+            if (_loadingInstance) return;
+            if (string.IsNullOrEmpty(_versionDir)) return;
+
+            // 控件可能还没初始化完（XAML 解析期就会触发 ValueChanged/Checked）
+            if (InstanceEnabledCheckBox is null || InstanceCustomMemoryCheckBox is null ||
+                InstanceMemorySlider is null || InstanceJvmArgsBox is null ||
+                InstanceGameArgsBox is null || InstanceIsolationCheckBox is null ||
+                InstanceJavaComboBox is null || InstanceBody is null) return;
+
+            try
+            {
+                _instance.Enabled = InstanceEnabledCheckBox.IsChecked == true;
+                _instance.UseCustomMemory = InstanceCustomMemoryCheckBox.IsChecked == true;
+                _instance.MaxRamMb = (int)InstanceMemorySlider.Value;
+                _instance.JvmArgs = InstanceJvmArgsBox.Text.Trim();
+                _instance.GameArgs = InstanceGameArgsBox.Text.Trim();
+                _instance.VersionIsolation = InstanceIsolationCheckBox.IsChecked == true;
+                _instance.JavaPath = (InstanceJavaComboBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "";
+
+                _instance.Save(_versionDir);
+
+                InstanceMemorySlider.IsEnabled = _instance.UseCustomMemory;
+                InstanceBody.Opacity = _instance.Enabled ? 1 : 0.45;
+                InstanceBody.IsHitTestVisible = _instance.Enabled;
+
+                InstanceStateText.Text = _instance.Enabled ? "已保存（已启用）" : "已保存（未启用）";
+            }
+            catch { }
         }
 
         private void LaunchButton_Click(object sender, RoutedEventArgs e)
@@ -933,6 +1046,52 @@ namespace WinUi3_Minecraft_Launcher
     }
 
     /// <summary>扫描阶段用的中间条目。</summary>
+    // ==================== 实例设置（只对单个版本生效） ====================
+
+    /// <summary>
+    /// 单个实例的设置，落在版本目录的 wml.instance.json。
+    /// 存在这个文件且 Enabled=true 时，启动会用它覆盖全局设置。
+    /// </summary>
+    public class InstanceSettings
+    {
+        public bool Enabled { get; set; }
+        public bool UseCustomMemory { get; set; }
+        public int MaxRamMb { get; set; } = 4096;
+        public string JavaPath { get; set; } = "";
+        public string JvmArgs { get; set; } = "";
+        public string GameArgs { get; set; } = "";
+        public bool VersionIsolation { get; set; } = true;
+
+        public static string FilePath(string versionDir) => Path.Combine(versionDir, "wml.instance.json");
+
+        public static InstanceSettings Load(string versionDir)
+        {
+            try
+            {
+                var path = FilePath(versionDir);
+                if (!File.Exists(path)) return new InstanceSettings();
+                return JsonSerializer.Deserialize<InstanceSettings>(File.ReadAllText(path)) ?? new InstanceSettings();
+            }
+            catch
+            {
+                return new InstanceSettings();
+            }
+        }
+
+        public void Save(string versionDir)
+        {
+            try
+            {
+                File.WriteAllText(FilePath(versionDir),
+                    JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
+            }
+            catch
+            {
+                // 写不进去就算了，不影响启动
+            }
+        }
+    }
+
     public sealed class PackEntry
     {
         public string Name { get; set; } = "";

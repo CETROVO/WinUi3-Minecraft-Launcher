@@ -1,4 +1,4 @@
-using Microsoft.UI.Xaml;
+﻿using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Navigation;
@@ -55,7 +55,16 @@ namespace WinUi3_Minecraft_Launcher
             LoadConfigToUI();
             _isLoaded = true;
 
-            SettingsNavList.ItemsSource = new List<string> { "启动", "更新", "个性化", "实验性", "其他" };
+            var navItems = new List<string> { "启动", "更新", "个性化" };
+
+            // 离线皮肤：注册表 HKLM\SOFTWARE\WML\DisableOfflineSkin = 1 时整块藏掉
+            if (!FeatureFlags.DisableOfflineSkin)
+                navItems.Add("离线皮肤");
+
+            navItems.Add("实验性");
+            navItems.Add("其他");
+
+            SettingsNavList.ItemsSource = navItems;
             SettingsNavList.SelectedIndex = 0;
 
             _memoryTimer.Start();
@@ -92,6 +101,125 @@ namespace WinUi3_Minecraft_Launcher
             ExperimentalMsAuthInfoBar.IsOpen = true;
         }
 
+        // ==================== 离线皮肤 ====================
+
+        private static string OfflineSkinDir => Path.Combine(AppPaths.Root, "Skins");
+
+        private async void PickOfflineSkin_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                var picker = new FileOpenPicker
+                {
+                    ViewMode = PickerViewMode.Thumbnail,
+                    SuggestedStartLocation = PickerLocationId.PicturesLibrary
+                };
+                picker.FileTypeFilter.Add(".png");
+
+                if (App.MainWindow is not Window win) return;
+                WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(win));
+
+                var file = await picker.PickSingleFileAsync();
+                if (file == null) return;
+
+                PickOfflineSkinButton.IsEnabled = false;
+
+                // 皮肤必须是 64 宽、32 或 64 高，别的尺寸游戏会当坏图
+                using (var check = await file.OpenReadAsync())
+                {
+                    var decoder = await BitmapDecoder.CreateAsync(check);
+                    if (decoder.PixelWidth != 64 || (decoder.PixelHeight != 64 && decoder.PixelHeight != 32))
+                    {
+                        OfflineSkinStatusText.Text = $"❌ 这张是 {decoder.PixelWidth}×{decoder.PixelHeight}，皮肤必须是 64×64 或 64×32。";
+                        return;
+                    }
+
+                    if (decoder.PixelHeight == 32)
+                        OfflineSkinStatusText.Text = "⚠️ 这是旧版 64×32 皮肤，在 1.8 之后的版本里手臂和腿部会有拉伸。";
+                }
+
+                Directory.CreateDirectory(OfflineSkinDir);
+
+                var name = AccountService.Current.Username;
+                if (string.IsNullOrWhiteSpace(name)) name = _config.AccountUsername;
+                if (string.IsNullOrWhiteSpace(name)) name = "offline";
+
+                var target = Path.Combine(OfflineSkinDir, SafeFileName(name) + ".png");
+
+                // 先写临时文件再替换，避免占着文件把旧皮肤弄坏
+                var tmp = target + ".tmp";
+                File.Copy(file.Path, tmp, true);
+                File.Move(tmp, target, true);
+
+                _config.OfflineSkinPath = target;
+                SaveConfig();
+
+                RefreshOfflineSkinPreview();
+                OfflineSkinStatusText.Text = $"✅ 已保存到 {target}，下次启动离线版本就会用这张皮肤。";
+            }
+            catch (Exception ex)
+            {
+                OfflineSkinStatusText.Text = "❌ 选择皮肤失败：" + ex.Message;
+            }
+            finally
+            {
+                PickOfflineSkinButton.IsEnabled = true;
+            }
+        }
+
+        private void ClearOfflineSkin_Click(object sender, RoutedEventArgs e)
+        {
+            var old = _config.OfflineSkinPath;
+
+            _config.OfflineSkinPath = "";
+            SaveConfig();
+
+            try { if (!string.IsNullOrWhiteSpace(old) && File.Exists(old)) File.Delete(old); } catch { }
+
+            RefreshOfflineSkinPreview();
+            OfflineSkinStatusText.Text = "已恢复默认皮肤。";
+        }
+
+        private void OfflineSkinModel_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!_isLoaded) return;
+
+            _config.OfflineSkinSlim = OfflineSkinModelCombo.SelectedIndex == 1;
+            SaveConfig();
+            OfflineSkinStatusText.Text = _config.OfflineSkinSlim
+                ? "手臂模型：纤细（Alex）"
+                : "手臂模型：经典（Steve）";
+        }
+
+        private void RefreshOfflineSkinPreview()
+        {
+            var path = _config.OfflineSkinPath;
+            if (!string.IsNullOrWhiteSpace(path) && File.Exists(path))
+            {
+                try
+                {
+                    OfflineSkinPreview.Source = LoadBitmap(path);
+                    OfflineSkinPreview.Visibility = Visibility.Visible;
+                    OfflineSkinPreviewHint.Visibility = Visibility.Collapsed;
+                    return;
+                }
+                catch { }
+            }
+
+            OfflineSkinPreview.Source = null;
+            OfflineSkinPreview.Visibility = Visibility.Collapsed;
+            OfflineSkinPreviewHint.Visibility = Visibility.Visible;
+        }
+
+        private static string SafeFileName(string name)
+        {
+            var invalid = Path.GetInvalidFileNameChars();
+            var sb = new System.Text.StringBuilder(name.Length);
+            foreach (var ch in name)
+                sb.Append(Array.IndexOf(invalid, ch) >= 0 ? '_' : ch);
+            return sb.ToString().Trim();
+        }
+
         private void SettingsNavList_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (SettingsNavList.SelectedItem is string category)
@@ -99,6 +227,7 @@ namespace WinUi3_Minecraft_Launcher
                 StartupPanel.Visibility = category == "启动" ? Visibility.Visible : Visibility.Collapsed;
                 UpdatePanel.Visibility = category == "更新" ? Visibility.Visible : Visibility.Collapsed;
                 PersonalizationPanel.Visibility = category == "个性化" ? Visibility.Visible : Visibility.Collapsed;
+                OfflineSkinPanel.Visibility = category == "离线皮肤" ? Visibility.Visible : Visibility.Collapsed;
                 ExperimentalPanel.Visibility = category == "实验性" ? Visibility.Visible : Visibility.Collapsed;
                 OtherPanel.Visibility = category == "其他" ? Visibility.Visible : Visibility.Collapsed;
             }
@@ -157,6 +286,14 @@ namespace WinUi3_Minecraft_Launcher
             AllowAnonDataCheckBox.IsChecked = _config.AllowAnonData;
 
             _isUpdatingMemoryUI = false;
+
+            // 离线皮肤
+            try
+            {
+                OfflineSkinModelCombo.SelectedIndex = _config.OfflineSkinSlim ? 1 : 0;
+                RefreshOfflineSkinPreview();
+            }
+            catch { }
         }
 
         private void SaveConfig()

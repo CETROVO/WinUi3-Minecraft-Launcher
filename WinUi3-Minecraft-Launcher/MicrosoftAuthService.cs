@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Net;
@@ -94,6 +94,48 @@ namespace WinUi3_Minecraft_Launcher
             log?.Invoke("[MSAuth] MSA access_token 到手");
 
             return await ExchangeAsync(msaToken, refreshToken, log, cancellationToken);
+        }
+
+        /// <summary>
+        /// 内嵌窗口登录用：窗口从 http://localhost:端口 回调里拿到了授权码，
+        /// 这里用授权码换 MSA 令牌（同时拿到 refresh_token），再走 XBL → XSTS → Minecraft。
+        /// </summary>
+        public static async Task<MicrosoftAuthResult> LoginWithAuthCodeAsync(
+            string code,
+            string redirectUri,
+            Action<string> log,
+            CancellationToken cancellationToken = default)
+        {
+            if (string.IsNullOrWhiteSpace(code))
+                throw new ArgumentException("授权码为空。", nameof(code));
+
+            var form = new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["client_id"] = ClientId,
+                ["grant_type"] = "authorization_code",
+                ["code"] = code,
+                ["redirect_uri"] = redirectUri,
+                ["scope"] = "openid profile offline_access XboxLive.signin"
+            });
+
+            using var resp = await Http.PostAsync(TokenEndpoint, form, cancellationToken);
+            var json = await resp.Content.ReadAsStringAsync(cancellationToken);
+
+            if (!resp.IsSuccessStatusCode)
+            {
+                var err = TryGetString(json, "error") ?? "unknown_error";
+                var desc = TryGetString(json, "error_description") ?? json;
+                log?.Invoke($"[MSAuth] 授权码换令牌失败：{err}");
+                throw new Exception($"授权码换令牌失败（{err}）：{desc}");
+            }
+
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            var msaToken = TryGetString(root, "access_token") ?? throw new Exception("access_token 缺失");
+            var refresh = TryGetString(root, "refresh_token") ?? "";
+
+            log?.Invoke("[MSAuth] 已取得 MSA access_token，开始换取 Xbox / Minecraft 令牌");
+            return await ExchangeAsync(msaToken, refresh, log, cancellationToken);
         }
 
         /// <summary>

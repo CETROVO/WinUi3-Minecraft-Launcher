@@ -112,6 +112,10 @@ namespace WinUi3_Minecraft_Launcher
         // 实验性
         public bool ExperimentalMsAuth { get; set; } = false;         // 微软正版验证（实验性），默认关闭；开启后才能用正版账户启动
 
+        // 离线皮肤（设置 > 离线皮肤）；注册表 DisableOfflineSkin=1 时整个入口隐藏
+        public string OfflineSkinPath { get; set; } = "";             // 本地皮肤 PNG 路径
+        public bool OfflineSkinSlim { get; set; } = false;            // false=经典(Steve)，true=纤细(Alex)
+
         // 账户
         public AccountType AccountType { get; set; } = AccountType.Offline;
         public string AccountUsername { get; set; } = "Steve";

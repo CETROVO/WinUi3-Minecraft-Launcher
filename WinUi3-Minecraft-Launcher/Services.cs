@@ -1,10 +1,11 @@
-using CmlLib.Core.Auth;
+﻿using CmlLib.Core.Auth;
 using CmlLib.Core.ProcessBuilder;
 using CmlLib.Core;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Net.Http;
 using System.Reflection;
@@ -78,7 +79,7 @@ namespace WinUi3_Minecraft_Launcher
         {
             return Current.Type switch
             {
-                AccountType.Microsoft => "微软正版",
+                AccountType.Microsoft => "正版验证",
                 AccountType.ThirdParty => "第三方认证",
                 _ => "离线账户"
             };
@@ -1027,6 +1028,17 @@ namespace WinUi3_Minecraft_Launcher
             token.ThrowIfCancellationRequested();
             await launcher.InstallAsync(versionName);
 
+            // 3.5 离线皮肤：生成资源包并写进 options.txt（只对离线账户生效）
+            Report("准备启动", "正在应用离线皮肤...", 80);
+            try
+            {
+                OfflineSkinInstaller.Apply(minecraftPath, versionName, config, log);
+            }
+            catch (Exception ex)
+            {
+                log("[Skin] 离线皮肤应用失败（不影响启动）：" + ex.Message);
+            }
+
             // 4. 拼启动参数
             Report("正在构建启动参数", "解析版本 JSON...", 82);
             token.ThrowIfCancellationRequested();
@@ -1404,6 +1416,198 @@ namespace WinUi3_Minecraft_Launcher
             if (bytes > 1024L * 1024) return $"{bytes / 1024.0 / 1024:F1} MB";
             if (bytes > 1024) return $"{bytes / 1024.0:F0} KB";
             return $"{bytes} B";
+        }
+    }
+
+    // ======================= 离线皮肤 =======================
+    /// <summary>
+    /// 离线账户没有官方皮肤。这里把用户选的 PNG 打成一个只装默认皮肤贴图的资源包，
+    /// 丢进 resourcepacks 并写进 options.txt 自动启用。
+    ///
+    /// 原理：离线玩家拿不到 session 里的皮肤贴图，客户端就回落到 jar 里的 steve/alex，
+    /// 而 jar 里的贴图是能被资源包覆盖的 —— 所以换个默认贴图就等于换了皮肤，
+    /// 不需要装 mod，也不用联网。
+    /// </summary>
+    public static class OfflineSkinInstaller
+    {
+        public const string PackFileName = "WML离线皮肤.zip";
+
+        public static void Apply(string minecraftPath, string versionName, AppConfig config, Action<string> log)
+        {
+            // 注册表藏了这块功能，就当它不存在
+            if (FeatureFlags.DisableOfflineSkin) return;
+
+            // 只有离线账户才套皮肤：正版/第三方有自己的皮肤来源，别覆盖人家
+            if (AccountService.Current.Type != AccountType.Offline) return;
+
+            var skinPath = config.OfflineSkinPath;
+            if (string.IsNullOrWhiteSpace(skinPath) || !File.Exists(skinPath)) return;
+
+            var resourcesDir = Path.Combine(minecraftPath, "resourcepacks");
+            Directory.CreateDirectory(resourcesDir);
+
+            var packPath = Path.Combine(resourcesDir, PackFileName);
+            BuildPack(packPath, skinPath, config.OfflineSkinSlim, versionName, log);
+
+            EnableInOptions(minecraftPath, "file/" + PackFileName, log);
+        }
+
+        private static void BuildPack(string packPath, string skinPath, bool slim, string versionName, Action<string> log)
+        {
+            var skinBytes = File.ReadAllBytes(skinPath);
+
+            // 资源包格式：1.20.2 之后可以直接写 supported_formats 通吃，旧版本只能靠 pack_format
+            var packFormat = GuessPackFormat(versionName);
+            var mcmeta = "{\n" +
+                         "  \"pack\": {\n" +
+                         $"    \"pack_format\": {packFormat},\n" +
+                         "    \"description\": \"WML 离线皮肤\",\n" +
+                         "    \"supported_formats\": { \"min_inclusive\": 1, \"max_inclusive\": 999 }\n" +
+                         "  }\n" +
+                         "}";
+
+            var tmp = packPath + ".tmp";
+            if (File.Exists(tmp)) File.Delete(tmp);
+
+            using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write))
+            using (var zip = new ZipArchive(fs, ZipArchiveMode.Create))
+            {
+                WriteEntry(zip, "pack.mcmeta", Encoding.UTF8.GetBytes(mcmeta));
+
+                // 1.19.4+ 的路径
+                var modern = slim
+                    ? "assets/minecraft/textures/entity/player/slim/alex.png"
+                    : "assets/minecraft/textures/entity/player/wide/steve.png";
+                WriteEntry(zip, modern, skinBytes);
+
+                // 老版本的路径，顺手一起塞进去
+                var legacy = slim
+                    ? "assets/minecraft/textures/entity/alex.png"
+                    : "assets/minecraft/textures/entity/steve.png";
+                WriteEntry(zip, legacy, skinBytes);
+            }
+
+            File.Move(tmp, packPath, true);
+            log($"[Skin] 已生成资源包 {packPath}（model={(slim ? "slim" : "classic")}, pack_format={packFormat}）");
+        }
+
+        private static void WriteEntry(ZipArchive zip, string name, byte[] bytes)
+        {
+            var entry = zip.CreateEntry(name, CompressionLevel.Optimal);
+            using var stream = entry.Open();
+            stream.Write(bytes, 0, bytes.Length);
+        }
+
+        /// <summary>把资源包塞进 options.txt 的 resourcePacks，已有的项目原样保留。</summary>
+        private static void EnableInOptions(string minecraftPath, string packId, Action<string> log)
+        {
+            var optionsPath = Path.Combine(minecraftPath, "options.txt");
+            if (!File.Exists(optionsPath)) return;   // 没进过游戏就别乱建文件
+
+            var lines = new List<string>(File.ReadAllLines(optionsPath));
+            var changed = false;
+
+            var packIndex = lines.FindIndex(l => l.StartsWith("resourcePacks:", StringComparison.Ordinal));
+            if (packIndex < 0)
+            {
+                lines.Add($"resourcePacks:[\"{packId}\"]");
+                changed = true;
+            }
+            else
+            {
+                var value = lines[packIndex].Substring("resourcePacks:".Length).Trim();
+                if (!value.Contains(packId, StringComparison.Ordinal))
+                {
+                    var updated = AddToJsonArray(value, packId);
+                    lines[packIndex] = "resourcePacks:" + updated;
+                    changed = true;
+                }
+            }
+
+            // 别让它残留在「不兼容」列表里，否则资源包会被忽略
+            var badIndex = lines.FindIndex(l => l.StartsWith("incompatibleResourcePacks:", StringComparison.Ordinal));
+            if (badIndex >= 0 && lines[badIndex].Contains(packId, StringComparison.Ordinal))
+            {
+                var value = lines[badIndex].Substring("incompatibleResourcePacks:".Length).Trim();
+                lines[badIndex] = "incompatibleResourcePacks:" + RemoveFromJsonArray(value, packId);
+                changed = true;
+            }
+
+            if (!changed) return;
+
+            var tmp = optionsPath + ".wmltmp";
+            File.WriteAllLines(tmp, lines);
+            File.Move(tmp, optionsPath, true);
+            log("[Skin] options.txt 已启用离线皮肤资源包");
+        }
+
+        private static string AddToJsonArray(string array, string item)
+        {
+            var quoted = "\"" + item + "\"";
+            var trimmed = (array ?? "").Trim();
+
+            if (string.IsNullOrEmpty(trimmed) || trimmed == "[]")
+                return "[" + quoted + "]";
+
+            if (trimmed.EndsWith("]", StringComparison.Ordinal))
+            {
+                var head = trimmed.Substring(0, trimmed.Length - 1).TrimEnd();
+                if (head.EndsWith("[", StringComparison.Ordinal))
+                    return head + quoted + "]";
+                return head + "," + quoted + "]";
+            }
+
+            return "[" + quoted + "]";
+        }
+
+        private static string RemoveFromJsonArray(string array, string item)
+        {
+            var quoted = "\"" + item + "\"";
+            var parts = (array ?? "").Trim().TrimStart('[').TrimEnd(']')
+                .Split(',', StringSplitOptions.RemoveEmptyEntries)
+                .Select(p => p.Trim())
+                .Where(p => !string.Equals(p, quoted, StringComparison.Ordinal))
+                .ToList();
+
+            return "[" + string.Join(",", parts) + "]";
+        }
+
+        /// <summary>
+        /// 瞎猜资源包格式版本。1.20.2 之后 supported_formats 会兜底，猜错也不影响；
+        /// 1.20.1 及以前按老规矩查表。
+        /// </summary>
+        private static int GuessPackFormat(string versionName)
+        {
+            try
+            {
+                var m = Regex.Match(versionName ?? "", @"^(\d+)\.(\d+)(?:\.(\d+))?");
+                if (!m.Success) return 34;
+
+                var major = int.Parse(m.Groups[1].Value);
+                var minor = int.Parse(m.Groups[2].Value);
+                var patch = m.Groups[3].Success ? int.Parse(m.Groups[3].Value) : 0;
+
+                if (major != 1) return 34;
+                if (minor >= 21) return 34;     // 1.20.2 之后 supported_formats 兜底，写个大版本号即可
+
+                return minor switch
+                {
+                    20 => patch >= 2 ? 34 : 15,
+                    19 => patch >= 4 ? 13 : patch >= 3 ? 12 : 9,
+                    18 => 8,
+                    17 => 7,
+                    16 => patch >= 2 ? 6 : 5,
+                    15 => 5,
+                    13 or 14 => 4,
+                    11 or 12 => 3,
+                    9 or 10 => 2,
+                    _ => 1
+                };
+            }
+            catch
+            {
+                return 34;
+            }
         }
     }
 

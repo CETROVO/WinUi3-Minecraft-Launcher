@@ -103,7 +103,7 @@ namespace WinUi3_Minecraft_Launcher
                 // 注册表把「MC 游戏下载」关掉时，只锁游戏面板；Java / 模组 / 资源包 / 光影照旧能用
                 if (FeatureFlags.DisableDownload)
                 {
-                    GameBanWarningText.Text = "MC 游戏本体下载功能已被禁用。";
+                    GameBanWarningText.Text = "为遵守相关法律法规，WML 暂时不再提供 Minecraft 下载功能。";
                     GameBanWarning.Visibility = Visibility.Visible;
                     GameDownloadContent.IsEnabled = false;
                     GameDownloadContent.Opacity = 0.5;
@@ -140,7 +140,7 @@ namespace WinUi3_Minecraft_Launcher
                     // 🚨 整合包拦截：只看注册表开关（HKLM\SOFTWARE\WML 的 DisableModrinthPack）
                     if (FeatureFlags.DisableModrinthPack)
                     {
-                        ModpackBanWarningText.Text = "整合包下载功能已被禁用。";
+                        ModpackBanWarningText.Text = "为遵守相关法律法规，WML 暂时不再提供整合包下载功能。";
 
                         ModpackBanWarning.Visibility = Visibility.Visible;
                         SearchBox.IsEnabled = false;
@@ -656,7 +656,7 @@ namespace WinUi3_Minecraft_Launcher
 
             if (FeatureFlags.DisableModrinthPack && _currentProjectType == "modpack")
             {
-                await ShowDialogAsync("提示", "整合包下载功能已被禁用。");
+                await ShowDialogAsync("提示", "为遵守相关法律法规，WML 暂时不再提供整合包下载功能。");
                 return;
             }
 

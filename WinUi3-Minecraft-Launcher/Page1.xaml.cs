@@ -1,3 +1,4 @@
+using CmlLib.Core;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using System;
@@ -18,6 +19,7 @@ namespace WinUi3_Minecraft_Launcher
 
         private string? _currentMinecraftPath;
         private bool _isLoaded = false;
+        private bool _isInstallingLatest = false;
 
         public Page1()
         {
@@ -33,13 +35,22 @@ namespace WinUi3_Minecraft_Launcher
             Versions.Clear();
             VersionListView.Visibility = Visibility.Collapsed;
             VersionEmptyHint.Text = text;
-            VersionEmptyHint.Visibility = Visibility.Visible;
+            VersionEmptyPanel.Visibility = Visibility.Visible;
+
+            // 有可用的 .minecraft 目录才给「立即下载最新版」，否则点了也没地方装
+            var canDownload = !string.IsNullOrEmpty(_currentMinecraftPath)
+                              && Directory.Exists(_currentMinecraftPath)
+                              && !_isInstallingLatest;
+
+            DownloadLatestVersionButton.Visibility = canDownload ? Visibility.Visible : Visibility.Collapsed;
+            if (!canDownload)
+                DownloadLatestProgressPanel.Visibility = Visibility.Collapsed;
         }
 
         private void HideVersionEmptyHint()
         {
             VersionListView.Visibility = Visibility.Visible;
-            VersionEmptyHint.Visibility = Visibility.Collapsed;
+            VersionEmptyPanel.Visibility = Visibility.Collapsed;
         }
 
         private void ShowFolderEmptyHint(string text)
@@ -114,6 +125,94 @@ namespace WinUi3_Minecraft_Launcher
             cfg.AutoIsolation = LauncherState.AutoIsolation;
 
             ConfigService.Save(cfg);
+        }
+
+        /// <summary>
+        /// 空列表时的一键安装：拉版本清单，取最新的正式版（release），装上再刷新列表。
+        /// </summary>
+        private async void DownloadLatestVersion_Click(object sender, RoutedEventArgs e)
+        {
+            if (_isInstallingLatest) return;
+
+            var path = _currentMinecraftPath;
+            if (string.IsNullOrEmpty(path) || !Directory.Exists(path))
+            {
+                await ShowDialogAsync("提示", "还没有可用的 .minecraft 文件夹，请先用「添加文件夹」选一个。");
+                return;
+            }
+
+            _isInstallingLatest = true;
+            DownloadLatestVersionButton.IsEnabled = false;
+            DownloadLatestProgressPanel.Visibility = Visibility.Visible;
+            DownloadLatestProgressBar.Value = 0;
+            DownloadLatestStatusText.Text = "正在获取版本清单…";
+
+            try
+            {
+                var manifest = await DownloadService.GetVersionManifestAsync();
+
+                // 清单本身就是按时间倒序排的，第一个 release 就是最新正式版
+                var latest = manifest.FirstOrDefault(v => v.Type == "release");
+                if (latest == null || string.IsNullOrEmpty(latest.Id))
+                {
+                    DownloadLatestStatusText.Text = "❌ 没能从版本清单里找到正式版";
+                    return;
+                }
+
+                DownloadLatestStatusText.Text = $"正在下载 Minecraft {latest.Id}…";
+
+                var launcher = new MinecraftLauncher(new MinecraftPath(path));
+
+                launcher.FileProgressChanged += (_, args) =>
+                {
+                    try
+                    {
+                        if (args.TotalTasks <= 0) return;
+                        var pct = 80.0 * args.ProgressedTasks / args.TotalTasks;
+                        DispatcherQueue.TryEnqueue(() =>
+                        {
+                            DownloadLatestProgressBar.Value = pct;
+                            DownloadLatestStatusText.Text = $"{args.EventType}：{args.Name}";
+                        });
+                    }
+                    catch { }
+                };
+
+                launcher.ByteProgressChanged += (_, args) =>
+                {
+                    try
+                    {
+                        if (args.TotalBytes <= 0) return;
+                        var pct = 80 + 20.0 * args.ProgressedBytes / args.TotalBytes;
+                        DispatcherQueue.TryEnqueue(() => DownloadLatestProgressBar.Value = pct);
+                    }
+                    catch { }
+                };
+
+                await launcher.InstallAsync(latest.Id);
+
+                DispatcherQueue.TryEnqueue(() =>
+                {
+                    DownloadLatestProgressBar.Value = 100;
+                    DownloadLatestStatusText.Text = $"✅ Minecraft {latest.Id} 已安装";
+                });
+
+                await LoadRealVersionsAsync(latest.Id);
+                SaveConfig();
+            }
+            catch (Exception ex)
+            {
+                DownloadLatestStatusText.Text = "❌ 下载失败：" + ex.Message;
+            }
+            finally
+            {
+                _isInstallingLatest = false;
+                DownloadLatestVersionButton.IsEnabled = true;
+
+                // 装好了列表就有东西了，空面板会被收起来；没装成则按钮留在原地方便重试
+                if (Versions.Count > 0)
+                    DownloadLatestProgressPanel.Visibility = Visibility.Collapsed;
+            }
         }
 
         private async void AddFolder_Click(object sender, RoutedEventArgs e)

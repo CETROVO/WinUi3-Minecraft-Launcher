@@ -17,14 +17,11 @@
         <!-- 左侧导航：只有 HKLM\SOFTWARE\WML 里 DisableNewMorePage=1 时才显示（开发用） -->
         <Border x:Name="MoreNavRail" Grid.Column="0" Width="180" Visibility="Collapsed"
                 Background="{ThemeResource LayerFillColorDefaultBrush}"
-                BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
-                BorderThickness="0,0,1,0" Padding="12,20,12,20">
+                BorderThickness="0" Padding="12,20,12,20">
             <StackPanel Spacing="6">
-                <TextBlock Text="更多" FontSize="18" FontWeight="Bold" Margin="8,0,0,12"
-                           Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-                <Button x:Name="MoreNavItem" Content="指南 / 百科 / 快速访问" Click="MoreNavItem_Click"
+                <Button x:Name="MoreNavItem" Content="快速访问" Click="MoreNavItem_Click"
                         HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
-                        Background="#10FFFFFF" BorderThickness="0" CornerRadius="6" Padding="12,8"
+                        Background="Transparent" BorderThickness="0" CornerRadius="6" Padding="12,8"
                         Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
                 <Button x:Name="TreasureNavItem" Content="百宝箱" Click="TreasureNavItem_Click"
                         HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"

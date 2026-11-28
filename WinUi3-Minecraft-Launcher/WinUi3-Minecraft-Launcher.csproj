@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <!-- .NET 11（2026-11-10 GA，STS）。windows 后缀保留原平台版本 -->
@@ -91,6 +91,9 @@
     </Page>
   </ItemGroup>
   <ItemGroup>
+    <Page Update="MinecraftAccountLogin.xaml">
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
     <Page Update="MainWindow.xaml">
       <Generator>MSBuild:Compile</Generator>
     </Page>

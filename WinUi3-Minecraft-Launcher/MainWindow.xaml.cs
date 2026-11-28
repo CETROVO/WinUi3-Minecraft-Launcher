@@ -1,4 +1,4 @@
-using Microsoft.UI;
+﻿using Microsoft.UI;
 using Microsoft.UI.Composition.SystemBackdrops;
 using Windows.UI.ViewManagement;
 using Microsoft.UI.Windowing;
@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
+using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml.Navigation;
 using System;
 using System.Collections.Generic;
@@ -15,6 +16,7 @@ using System.Linq;
 using System.Net.Http;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.WindowsRuntime;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -250,6 +252,9 @@ namespace WinUi3_Minecraft_Launcher
             }
         }
 
+        // 头像缓存目录：系统盘\WML\UserPic，一个账号一张 png
+        private static string AvatarDir => Path.Combine(AppPaths.Root, "UserPic");
+
         private async Task LoadAvatarAsync()
         {
             var type = AccountService.Current.Type;
@@ -265,7 +270,38 @@ namespace WinUi3_Minecraft_Launcher
 
             var stamp = DateTimeOffset.Now.ToUnixTimeSeconds();
 
-            // 按顺序试，哪家先给图就用哪家。crafatar 被墙/503 是常态，微软正版尤其容易空手而归。
+            // 缓存文件名：优先 uuid，没有就退到用户名
+            var key = uuid.Length == 32 ? uuid : SafeFileName(username);
+            if (string.IsNullOrEmpty(key))
+            {
+                ShowDefaultAvatar();
+                return;
+            }
+
+            string localPath;
+            try
+            {
+                Directory.CreateDirectory(AvatarDir);
+                localPath = Path.Combine(AvatarDir, key + ".png");
+            }
+            catch
+            {
+                localPath = "";
+            }
+
+            // 1. 先把本地那张显示出来，启动瞬间就有头像，不用等网络
+            var shownFromCache = false;
+            if (!string.IsNullOrEmpty(localPath) && File.Exists(localPath))
+            {
+                var cached = await TryLoadAvatarFileAsync(localPath);
+                if (cached != null)
+                {
+                    ShowAvatar(cached);
+                    shownFromCache = true;
+                }
+            }
+
+            // 2. 再去拉一张新的，成功就先把文件写好再替换，失败就继续用旧的
             var urls = new List<string>();
 
             if (!string.IsNullOrEmpty(authServerUrl) && authServerUrl.Contains("littleskin.cn"))
@@ -300,12 +336,6 @@ namespace WinUi3_Minecraft_Launcher
                 urls.Add($"https://minotar.net/helm/{Uri.EscapeDataString(username)}/160.png");
             }
 
-            if (urls.Count == 0)
-            {
-                ShowDefaultAvatar();
-                return;
-            }
-
             foreach (var url in urls)
             {
                 try
@@ -323,19 +353,26 @@ namespace WinUi3_Minecraft_Launcher
                     var bytes = await response.Content.ReadAsByteArrayAsync(cts.Token);
                     if (bytes.Length < 100) continue;
 
-                    var stream = new Windows.Storage.Streams.InMemoryRandomAccessStream();
-                    await stream.WriteAsync(bytes.AsBuffer());
-                    stream.Seek(0);
-
-                    var bitmap = new BitmapImage { DecodePixelWidth = 96, DecodePixelHeight = 96 };
-                    await bitmap.SetSourceAsync(stream);
-
-                    DispatcherQueue.TryEnqueue(() =>
+                    // 先落盘（临时文件），成功了再替换旧的，避免下到一半把头像弄坏
+                    if (!string.IsNullOrEmpty(localPath))
                     {
-                        AvatarImage.Source = bitmap;
-                        AvatarImage.Visibility = Visibility.Visible;
-                        DefaultAvatarIcon.Visibility = Visibility.Collapsed;
-                    });
+                        try
+                        {
+                            var tmp = localPath + ".tmp";
+                            await File.WriteAllBytesAsync(tmp, bytes, cts.Token);
+                            File.Move(tmp, localPath, overwrite: true);
+                        }
+                        catch
+                        {
+                            // 存不进去（权限/占用）不影响显示，这张走内存
+                        }
+                    }
+
+                    // 显示的是刚写下去那张，顺手确保解码规格一致
+                    var bitmap = await TryLoadAvatarFileAsync(localPath)
+                                 ?? await DecodeAvatarAsync(bytes);
+
+                    if (bitmap != null) ShowAvatar(bitmap);
                     return;
                 }
                 catch
@@ -344,7 +381,62 @@ namespace WinUi3_Minecraft_Launcher
                 }
             }
 
-            ShowDefaultAvatar();
+            if (!shownFromCache) ShowDefaultAvatar();
+        }
+
+        private static string SafeFileName(string name)
+        {
+            if (string.IsNullOrWhiteSpace(name)) return "";
+            var invalid = Path.GetInvalidFileNameChars();
+            var sb = new StringBuilder(name.Length);
+            foreach (var ch in name)
+                sb.Append(Array.IndexOf(invalid, ch) >= 0 ? '_' : ch);
+            return sb.ToString().Trim();
+        }
+
+        private async Task<BitmapImage?> TryLoadAvatarFileAsync(string path)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(path) || !File.Exists(path)) return null;
+
+                using var stream = File.OpenRead(path);
+                var bitmap = new BitmapImage { DecodePixelWidth = 96, DecodePixelHeight = 96 };
+                await bitmap.SetSourceAsync(stream.AsRandomAccessStream());
+                return bitmap;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private async Task<BitmapImage?> DecodeAvatarAsync(byte[] bytes)
+        {
+            try
+            {
+                var stream = new Windows.Storage.Streams.InMemoryRandomAccessStream();
+                await stream.WriteAsync(bytes.AsBuffer());
+                stream.Seek(0);
+
+                var bitmap = new BitmapImage { DecodePixelWidth = 96, DecodePixelHeight = 96 };
+                await bitmap.SetSourceAsync(stream);
+                return bitmap;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private void ShowAvatar(BitmapImage bitmap)
+        {
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                AvatarImage.Source = bitmap;
+                AvatarImage.Visibility = Visibility.Visible;
+                DefaultAvatarIcon.Visibility = Visibility.Collapsed;
+            });
         }
 
         private void ShowDefaultAvatar()
@@ -363,7 +455,7 @@ namespace WinUi3_Minecraft_Launcher
         private async void AccountButton_Click(object sender, RoutedEventArgs e)
         {
             var typeCombo = new ComboBox { Header = "账户类型", HorizontalAlignment = HorizontalAlignment.Stretch, SelectedIndex = (int)AccountService.Current.Type };
-            typeCombo.Items.Add("离线账户"); typeCombo.Items.Add("微软正版"); typeCombo.Items.Add("第三方认证");
+            typeCombo.Items.Add("离线账户"); typeCombo.Items.Add("正版验证"); typeCombo.Items.Add("第三方认证");
 
             var usernameBox = new TextBox { Header = "用户名", Text = AccountService.Current.Username, Visibility = AccountService.Current.Type == AccountType.Offline ? Visibility.Visible : Visibility.Collapsed };
             var authServerBox = new TextBox { Header = "认证服务器 URL", Text = string.IsNullOrEmpty(AccountService.Current.AuthServerUrl) ? "https://littleskin.cn/api/yggdrasil" : AccountService.Current.AuthServerUrl, Visibility = AccountService.Current.Type == AccountType.ThirdParty ? Visibility.Visible : Visibility.Collapsed };
@@ -377,7 +469,7 @@ namespace WinUi3_Minecraft_Launcher
             profileSelectorPanel.Children.Add(new TextBlock { Text = "选择角色：" }); profileSelectorPanel.Children.Add(profileCombo); profileSelectorPanel.Children.Add(confirmProfileBtn);
 
             var thirdPartyStatusText = new TextBlock { FontSize = 12, TextWrapping = TextWrapping.Wrap, Visibility = AccountService.Current.Type == AccountType.ThirdParty ? Visibility.Visible : Visibility.Collapsed, Text = "输入账号密码后登录。" };
-            // ===== 微软正版面板 =====
+            // ===== 正版验证面板 =====
             bool msVisible = AccountService.Current.Type == AccountType.Microsoft;
 
             var msStatusText = new TextBlock
@@ -419,7 +511,7 @@ namespace WinUi3_Minecraft_Launcher
 
             var msLoginBtn = new Button
             {
-                Content = "🔑 使用 Microsoft 账号登录",
+                Content = "🔑 开始正版验证",
                 Height = 40,
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 Visibility = msVisible ? Visibility.Visible : Visibility.Collapsed
@@ -428,7 +520,7 @@ namespace WinUi3_Minecraft_Launcher
             if (!ConfigService.Load().ExperimentalMsAuth)
             {
                 msLoginBtn.IsEnabled = false;
-                msStatusText.Text = "「设置 > 实验性」里关闭了正版验证，打开开关后才能登录微软账户。";
+                msStatusText.Text = "「设置 > 实验性」里关闭了正版验证，打开开关后才能验证微软账户。";
             }
 
             var msPanel = new StackPanel { Spacing = 8 };
@@ -485,44 +577,34 @@ namespace WinUi3_Minecraft_Launcher
             msLoginBtn.Click += async (s, ee) =>
             {
                 msLoginBtn.IsEnabled = false;
-                msCodeText.Visibility = Visibility.Visible;
-                msCodeText.Text = "获取中…";
-                msStatusText.Text = "⏳ 正在向微软申请登录代码…";
-
-                using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(10));
+                msCodeText.Visibility = Visibility.Collapsed;
+                msCopyBtn.Visibility = Visibility.Collapsed;
+                msStatusText.Text = "⏳ 正在打开登录窗口…";
 
                 try
                 {
-                    var result = await MicrosoftAuthService.LoginAsync(
-                        msg => DispatcherQueue.TryEnqueue(() => msStatusText.Text = msg),
-                        (code, uri) => DispatcherQueue.TryEnqueue(async () =>
-                        {
-                            msCodeText.Text = code;
-                            msCodeText.Visibility = Visibility.Visible;
-                            msCopyBtn.Visibility = Visibility.Visible;
+                    // 弹一个独立窗口，只用来做正版验证
+                    // 跟启动器同尺寸、叠在同一位置，避免视觉上像是另一个程序
+                    var loginWindow = new MinecraftAccountLogin(_appWindow?.Size, _appWindow?.Position);
+                    loginWindow.Activate();
 
-                            // 先抢一次剪贴板，偶尔会被别的程序占住，等一下再补一次
-                            var copied = TryCopyText(code);
-                            if (!copied)
-                            {
-                                await Task.Delay(150);
-                                copied = TryCopyText(code);
-                            }
+                    msStatusText.Text = "请在登录窗口里完成微软账户验证…";
 
-                            msStatusText.Text = copied
-                                ? $"代码 {code} 已自动复制，1 秒后打开授权页…"
-                                : $"代码是 {code}，1 秒后打开授权页…";
+                    var code = await loginWindow.WaitForCodeAsync();
+                    var redirectUri = loginWindow.RedirectUri;
 
-                            // 别抢焦点抢太快：先让代码和"已复制"提示落地，再叫浏览器出来
-                            await Task.Delay(1000);
+                    if (string.IsNullOrEmpty(code) || string.IsNullOrEmpty(redirectUri))
+                    {
+                        msStatusText.Text = "已取消验证，可以重新点按钮。";
+                        return;
+                    }
 
-                            msStatusText.Text = copied
-                                ? $"已打开浏览器，直接 Ctrl+V 粘贴代码 {code}"
-                                : $"已打开浏览器，请输入代码 {code}";
+                    msStatusText.Text = "✅ 验证通过，正在换取游戏令牌…";
 
-                            _ = LaunchBrowser(uri);
-                        }),
-                        cts.Token);
+                    var result = await MicrosoftAuthService.LoginWithAuthCodeAsync(
+                        code,
+                        redirectUri,
+                        msg => DispatcherQueue.TryEnqueue(() => msStatusText.Text = msg));
 
                     if (result != null && !string.IsNullOrEmpty(result.AccessToken))
                     {
@@ -543,22 +625,12 @@ namespace WinUi3_Minecraft_Launcher
                     }
                     else
                     {
-                        msStatusText.Text = "登录已取消或失败，可重新点击登录。";
-                        msCodeText.Visibility = Visibility.Collapsed;
-                        msCopyBtn.Visibility = Visibility.Collapsed;
+                        msStatusText.Text = "验证已通过，但没能换到游戏令牌，请重试。";
                     }
-                }
-                catch (OperationCanceledException)
-                {
-                    msStatusText.Text = "登录已超时（10 分钟），请重试。";
-                    msCodeText.Visibility = Visibility.Collapsed;
-                    msCopyBtn.Visibility = Visibility.Collapsed;
                 }
                 catch (Exception ex)
                 {
                     msStatusText.Text = $"❌ 登录失败：{ex.Message}";
-                    msCodeText.Visibility = Visibility.Collapsed;
-                    msCopyBtn.Visibility = Visibility.Collapsed;
                 }
                 finally
                 {
@@ -602,7 +674,7 @@ namespace WinUi3_Minecraft_Launcher
                 {
                     if (string.IsNullOrEmpty(AccountService.Current.AccessToken))
                     {
-                        await ShowMessageAsync("还没登录", "请先在弹窗里点「使用 Microsoft 账号登录」完成授权，再点保存。");
+                        await ShowMessageAsync("还没验证", "请先在弹窗里点「开始正版验证」完成授权，再点保存。");
                         return;
                     }
                     AccountService.Current.Type = AccountType.Microsoft;
@@ -688,6 +760,32 @@ namespace WinUi3_Minecraft_Launcher
                 LauncherState.JavaPath = javaPath;
                 var config = ConfigService.Load();
 
+                // 单实例设置（版本详情页 > 实例设置）优先于全局配置
+                var versionDir = Path.Combine(
+                    LauncherState.CurrentMinecraftPath!, "versions", LauncherState.CurrentVersionName!);
+                var instance = InstanceSettings.Load(versionDir);
+
+                if (instance.Enabled)
+                {
+                    if (instance.UseCustomMemory && instance.MaxRamMb > 0)
+                    {
+                        LauncherState.MaxRamMb = instance.MaxRamMb;
+                        config.MaxRamMb = instance.MaxRamMb;
+                        config.AutoMemory = false;
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(instance.JavaPath) && File.Exists(instance.JavaPath))
+                        javaPath = instance.JavaPath;
+
+                    if (!string.IsNullOrWhiteSpace(instance.JvmArgs))
+                        config.JvmArgs = (config.JvmArgs + " " + instance.JvmArgs).Trim();
+
+                    if (!string.IsNullOrWhiteSpace(instance.GameArgs))
+                        config.GameArgs = (config.GameArgs + " " + instance.GameArgs).Trim();
+
+                    config.VersionIsolation = instance.VersionIsolation;
+                }
+
                 // 正版话：启动前先换一张新鲜令牌，避免 24 小时过期导致 Invalid session
                 if (AccountService.Current.Type == AccountType.Microsoft)
                 {
@@ -704,7 +802,17 @@ namespace WinUi3_Minecraft_Launcher
 
                 bool appeared = await WaitForGameWindowAsync(process, TimeSpan.FromSeconds(90), token);
 
-                ProgressOverlay.Visibility = Visibility.Collapsed;
+                // 窗口出来了先把进度补满、停一会儿再淡出：
+                // 立刻消失会显得很突兀，像闪了一下。窗口没出来就少停一会儿。
+                if (appeared)
+                {
+                    LaunchProgressBar.IsIndeterminate = false;
+                    LaunchProgressBar.Value = 100;
+                    ProgressTitleText.Text = "游戏已启动";
+                    ProgressDetailText.Text = "正在进入 Minecraft…";
+                }
+
+                await HideProgressOverlayAsync(appeared ? 1500 : 300);
 
                 if (config.LauncherVisibility == 1)
                 {
@@ -718,12 +826,12 @@ namespace WinUi3_Minecraft_Launcher
             }
             catch (OperationCanceledException)
             {
-                ProgressOverlay.Visibility = Visibility.Collapsed;
+                await HideProgressOverlayAsync(120);
                 await ShowMessageAsync("已取消", "启动已取消。");
             }
             catch (Exception ex)
             {
-                ProgressOverlay.Visibility = Visibility.Collapsed;
+                await HideProgressOverlayAsync(120);
 
                 if (ex.Message.Contains("Invalid session") || ex.Message.Contains("Invalid token") || ex.Message.Contains("AuthenticationException") || ex.Message.Contains("AccessToken 为空"))
                 {
@@ -752,6 +860,44 @@ namespace WinUi3_Minecraft_Launcher
                 _launchCts?.Dispose();
                 _launchCts = null;
             }
+        }
+
+        /// <summary>
+        /// 收进度层：先停一下，再淡出，避免"啪"地一下消失得让人以为崩了。
+        /// </summary>
+        private async Task HideProgressOverlayAsync(int delayMs)
+        {
+            try
+            {
+                if (delayMs > 0) await Task.Delay(delayMs);
+
+                var fade = new DoubleAnimation
+                {
+                    From = 1,
+                    To = 0,
+                    Duration = new Duration(TimeSpan.FromMilliseconds(220)),
+                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+                };
+
+                Storyboard.SetTarget(fade, ProgressOverlay);
+                Storyboard.SetTargetProperty(fade, "Opacity");
+
+                var sb = new Storyboard();
+                sb.Children.Add(fade);
+
+                var done = new TaskCompletionSource<bool>();
+                sb.Completed += (s2, e2) => done.TrySetResult(true);
+
+                sb.Begin();
+                await done.Task;
+            }
+            catch
+            {
+                // 动画挂了也要保证收起来
+            }
+
+            ProgressOverlay.Visibility = Visibility.Collapsed;
+            ProgressOverlay.Opacity = 1;
         }
 
         /// <summary>
