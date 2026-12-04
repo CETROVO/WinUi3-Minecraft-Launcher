@@ -1,0 +1,158 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Net.Http;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace WinUi3_Minecraft_Launcher
+{
+    /// <summary>Mojang 版本清单里的一个版本条目。</summary>
+    public class MojangVersionEntry
+    {
+        public string Id { get; set; } = "";
+        public string Type { get; set; } = "";
+        public DateTime ReleaseTime { get; set; }
+        public string Url { get; set; } = "";
+    }
+
+    /// <summary>版本清单的 latest 段（正式版 + 最新快照）。</summary>
+    public class MojangLatestInfo
+    {
+        public MojangVersionEntry? Release { get; set; }
+        public MojangVersionEntry? Snapshot { get; set; }
+        public DateTime FetchedAt { get; set; }
+        public bool FromCache { get; set; }
+
+        /// <summary>快照比正式版新才值得展示（正式版发布后 latest.snapshot 往往还是老的预发布）。</summary>
+        public bool SnapshotIsNewer =>
+            Snapshot != null && Release != null && Snapshot.ReleaseTime > Release.ReleaseTime;
+    }
+
+    /// <summary>
+    /// Mojang 官方版本清单。信标 API 在「最新是正式版」时不返回快照，
+    /// 这里补上 latest.snapshot，用来做「最新预览版」卡片。
+    /// </summary>
+    public static class MojangVersionService
+    {
+        private const string ManifestUrl = "https://launchermeta.mojang.com/mc/game/version_manifest_v2.json";
+        private static readonly TimeSpan CacheTtl = TimeSpan.FromMinutes(30);
+
+        private static readonly HttpClient Http = CreateClient();
+        private static readonly SemaphoreSlim Gate = new(1, 1);
+
+        private static HttpClient CreateClient()
+        {
+            var c = new HttpClient { Timeout = TimeSpan.FromSeconds(12) };
+            c.DefaultRequestHeaders.UserAgent.ParseAdd("WML-Launcher/0.2.1-beta.4");
+            return c;
+        }
+
+        private static string CacheDir => Path.Combine(AppPaths.ConfigDir, "Cache");
+        private static string CacheFile => Path.Combine(CacheDir, "mojang_latest.json");
+
+        public static async Task<MojangLatestInfo?> GetLatestAsync(bool force = false, CancellationToken ct = default)
+        {
+            await Gate.WaitAsync(ct);
+            try
+            {
+                var cached = ReadCache();
+
+                if (!force && cached != null && DateTime.Now - cached.FetchedAt < CacheTtl)
+                {
+                    cached.FromCache = true;
+                    return cached;
+                }
+
+                try
+                {
+                    var json = await Http.GetStringAsync(ManifestUrl, ct);
+                    var info = Parse(json);
+                    if (info == null) return cached;
+
+                    info.FetchedAt = DateTime.Now;
+                    info.FromCache = false;
+                    WriteCache(info);
+                    return info;
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch
+                {
+                    return cached;
+                }
+            }
+            finally
+            {
+                Gate.Release();
+            }
+        }
+
+        private static MojangLatestInfo? Parse(string json)
+        {
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+
+            if (!root.TryGetProperty("latest", out var latest)) return null;
+            if (!root.TryGetProperty("versions", out var versions) || versions.ValueKind != JsonValueKind.Array) return null;
+
+            var releaseId = latest.TryGetProperty("release", out var r) ? r.GetString() : null;
+            var snapshotId = latest.TryGetProperty("snapshot", out var s) ? s.GetString() : null;
+
+            var info = new MojangLatestInfo();
+
+            foreach (var v in versions.EnumerateArray())
+            {
+                var id = v.TryGetProperty("id", out var idEl) ? idEl.GetString() : null;
+                if (string.IsNullOrEmpty(id)) continue;
+
+                if (id == releaseId || id == snapshotId)
+                {
+                    var entry = new MojangVersionEntry
+                    {
+                        Id = id,
+                        Type = v.TryGetProperty("type", out var t) ? t.GetString() ?? "" : "",
+                        Url = v.TryGetProperty("url", out var u) ? u.GetString() ?? "" : ""
+                    };
+
+                    if (v.TryGetProperty("releaseTime", out var rt) &&
+                        DateTime.TryParse(rt.GetString(), out var dt))
+                    {
+                        entry.ReleaseTime = dt.ToLocalTime();
+                    }
+
+                    if (id == releaseId) info.Release = entry;
+                    if (id == snapshotId) info.Snapshot = entry;
+                }
+
+                if (info.Release != null && info.Snapshot != null) break;
+            }
+
+            return info;
+        }
+
+        private static MojangLatestInfo? ReadCache()
+        {
+            try
+            {
+                if (!File.Exists(CacheFile)) return null;
+                return JsonSerializer.Deserialize<MojangLatestInfo>(File.ReadAllText(CacheFile));
+            }
+            catch { return null; }
+        }
+
+        private static void WriteCache(MojangLatestInfo info)
+        {
+            try
+            {
+                Directory.CreateDirectory(CacheDir);
+                File.WriteAllText(CacheFile, JsonSerializer.Serialize(info));
+            }
+            catch { }
+        }
+    }
+}
+//（注：内容由AI生成）

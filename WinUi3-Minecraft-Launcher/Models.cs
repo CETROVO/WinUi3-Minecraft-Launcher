@@ -177,6 +177,18 @@ namespace WinUi3_Minecraft_Launcher
         public string Url { get; set; } = "";
         public string ReleaseTime { get; set; } = "";
         public SolidColorBrush DotColor { get; set; } = new SolidColorBrush(Colors.DodgerBlue);
+
+        /// <summary>列表里显示用：ISO 转本地时间，前面加「发布于」。</summary>
+        public string ReleaseTimeText
+        {
+            get
+            {
+                if (string.IsNullOrWhiteSpace(ReleaseTime)) return "";
+                if (DateTimeOffset.TryParse(ReleaseTime, out var dt))
+                    return "发布于 " + dt.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
+                return "发布于 " + ReleaseTime;
+            }
+        }
     }
 
     public class ModItem : INotifyPropertyChanged

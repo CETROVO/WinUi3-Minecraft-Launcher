@@ -743,6 +743,9 @@ namespace WinUi3_Minecraft_Launcher
             _config.BackgroundImageOpacity = e.NewValue;
             SaveConfig();
 
+            // 预览框跟着不透明度一起变，免得调完还得回主界面看效果
+            BackgroundPreviewImage.Opacity = e.NewValue;
+
             if (!string.IsNullOrEmpty(_config.BackgroundImagePath))
                 (App.MainWindow as MainWindow)?.ApplyBackgroundImage(_config.BackgroundImagePath, _config.BackgroundImageOpacity);
         }
@@ -806,6 +809,7 @@ namespace WinUi3_Minecraft_Launcher
             if (!string.IsNullOrWhiteSpace(path) && File.Exists(path))
             {
                 BackgroundPreviewImage.Source = LoadBitmap(path);
+                BackgroundPreviewImage.Opacity = _config.BackgroundImageOpacity;
                 BackgroundPreviewImage.Visibility = Visibility.Visible;
                 BackgroundPreviewHint.Visibility = Visibility.Collapsed;
 

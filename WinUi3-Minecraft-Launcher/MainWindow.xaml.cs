@@ -156,6 +156,10 @@ namespace WinUi3_Minecraft_Launcher
             };
 
             UpdateTitleBarTheme();
+
+            // 标题栏的「下载管理」按钮跟着下载状态亮/灭
+            DownloadCenter.Changed += () => DispatcherQueue.TryEnqueue(UpdateDownloadIndicator);
+            UpdateDownloadIndicator();
             UpdateAccountDisplay();
             _ = LoadAvatarAsync();
             ContentFrame.Navigated += ContentFrame_Navigated;
@@ -262,7 +266,15 @@ namespace WinUi3_Minecraft_Launcher
             var uuid = (AccountService.Current.Uuid ?? "").Replace("-", "").ToLowerInvariant();
             var authServerUrl = AccountService.Current.AuthServerUrl ?? "";
 
-            if (type == AccountType.Offline || (string.IsNullOrEmpty(username) && string.IsNullOrEmpty(uuid)))
+            if (string.IsNullOrEmpty(username) && string.IsNullOrEmpty(uuid))
+            {
+                ShowDefaultAvatar();
+                return;
+            }
+
+            // 离线账户默认也能按用户名去皮肤站拿头像；
+            // 注册表 DisableOfflineSkin = 1 时整段跳过，直接默认人像
+            if (type == AccountType.Offline && FeatureFlags.DisableOfflineSkin)
             {
                 ShowDefaultAvatar();
                 return;
@@ -314,7 +326,12 @@ namespace WinUi3_Minecraft_Launcher
                 urls.Add($"{baseUrl}/avatar/player/{username}?t={stamp}");
             }
 
-            if (!string.IsNullOrEmpty(uuid) && uuid.Length == 32)
+            if (type == AccountType.Offline)
+            {
+                urls.Add($"https://mc-heads.net/avatar/{Uri.EscapeDataString(username)}/160");
+                urls.Add($"https://minotar.net/helm/{Uri.EscapeDataString(username)}/160.png");
+            }
+            else if (!string.IsNullOrEmpty(uuid) && uuid.Length == 32)
             {
                 if (type == AccountType.Microsoft)
                 {
@@ -450,7 +467,55 @@ namespace WinUi3_Minecraft_Launcher
         }
 
         public void TriggerLaunch() => LaunchButton_Click(this, new RoutedEventArgs());
-        private void ManageVersionButton_Click(object sender, RoutedEventArgs e) => ContentFrame.Navigate(typeof(Page1));
+
+        // 标题栏那两个控件故意用 FindName 拿，不直接引用字段：
+        // 万一 MainWindow.xaml 没换成新版，也只是按钮不显示，不会编译报错。
+        private Button? _downloadManagerButton;
+        private ProgressRing? _downloadTitleRing;
+        private bool _downloadUiResolved;
+
+        private void ResolveDownloadUi()
+        {
+            if (_downloadUiResolved) return;
+            _downloadUiResolved = true;
+            try
+            {
+                var root = this.Content as FrameworkElement;
+                if (root == null) return;
+                _downloadManagerButton = root.FindName("DownloadManagerButton") as Button;
+                _downloadTitleRing = root.FindName("DownloadTitleRing") as ProgressRing;
+            }
+            catch { }
+        }
+
+        private void DownloadManagerButton_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                ContentFrame.Navigate(typeof(Page8));
+                UpdateNavSelection("Page8");
+            }
+            catch { }
+        }
+
+        private void UpdateDownloadIndicator()
+        {
+            try
+            {
+                ResolveDownloadUi();
+                var running = DownloadCenter.IsRunning;
+
+                if (_downloadTitleRing != null)
+                {
+                    _downloadTitleRing.IsActive = running;
+                    _downloadTitleRing.Visibility = running ? Visibility.Visible : Visibility.Collapsed;
+                }
+
+                if (_downloadManagerButton != null)
+                    _downloadManagerButton.Opacity = running ? 1.0 : 0.8;
+            }
+            catch { }
+        }
 
         private async void AccountButton_Click(object sender, RoutedEventArgs e)
         {

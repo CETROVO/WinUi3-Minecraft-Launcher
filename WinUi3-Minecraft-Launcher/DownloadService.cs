@@ -62,7 +62,8 @@ namespace WinUi3_Minecraft_Launcher
             foreach (var v in root.GetProperty("versions").EnumerateArray())
             {
                 var type = v.GetProperty("type").GetString() ?? "";
-                if (type != "release" && type != "snapshot") continue;
+                // 远古版（old_beta / old_alpha）也留着，PCL 的「远古版」分组要用
+                if (type != "release" && type != "snapshot" && type != "old_beta" && type != "old_alpha") continue;
 
                 versions.Add(new RemoteVersion
                 {

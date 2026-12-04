@@ -71,6 +71,16 @@
             </StackPanel>
 
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Spacing="10" Margin="0,0,16,0">
+                <Button x:Name="DownloadManagerButton" Click="DownloadManagerButton_Click" Background="Transparent"
+                        BorderThickness="0" Padding="10,6" CornerRadius="4" ToolTipService.ToolTip="下载管理">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon Glyph="&#xE896;" FontSize="14" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                        <TextBlock Text="下载管理" FontSize="12" VerticalAlignment="Center"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                        <ProgressRing x:Name="DownloadTitleRing" IsActive="False" Width="13" Height="13"
+                                      Visibility="Collapsed"/>
+                    </StackPanel>
+                </Button>
                 <Button Click="AccountButton_Click" Background="Transparent" BorderThickness="0" Padding="8" CornerRadius="4" ToolTipService.ToolTip="账户管理">
                     <FontIcon Glyph="&#xE77B;" FontSize="16" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                 </Button>

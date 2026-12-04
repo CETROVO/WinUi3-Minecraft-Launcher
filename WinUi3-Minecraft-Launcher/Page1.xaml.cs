@@ -1,559 +1,386 @@
-using CmlLib.Core;
+﻿using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
+using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using System;
-using System.Collections.Generic;
-using System.Collections.ObjectModel;
-using System.IO;
-using System.Linq;
-using System.Text.Json;
-using System.Threading.Tasks;
-using Windows.Storage.Pickers;
+using Microsoft.UI.Xaml.Navigation;
 
 namespace WinUi3_Minecraft_Launcher
 {
+    /// <summary>
+    /// 启动页 = 仿新闻主页（纯原生控件，不走 WebView2）。
+    /// 数据来自「最亮的信标」的 PCL2 新闻主页 API，本地缓存 30 分钟。
+    /// </summary>
     public sealed partial class Page1 : Page
     {
-        public ObservableCollection<GameVersion> Versions { get; set; } = new();
-        public ObservableCollection<MinecraftFolder> Folders { get; set; } = new();
-
-        private string? _currentMinecraftPath;
-        private bool _isLoaded = false;
-        private bool _isInstallingLatest = false;
+        private NewsCardInfo? _release;
+        private NewsCardInfo? _snapshot;
+        private string? _wikiUrl;
+        private string? _snapshotUrl;
+        private List<string> _updateItems = new();
+        private bool _updateExpanded;
+        private const int UpdatePreviewCount = 12;
+        private bool _isLoading;
+        private bool _loadedOnce;
 
         public Page1()
         {
             this.InitializeComponent();
-            VersionListView.ItemsSource = Versions;
-            FolderListView.ItemsSource = Folders;
-
             this.Loaded += Page1_Loaded;
-        }
-
-        private void ShowVersionEmptyHint(string text)
-        {
-            Versions.Clear();
-            VersionListView.Visibility = Visibility.Collapsed;
-            VersionEmptyHint.Text = text;
-            VersionEmptyPanel.Visibility = Visibility.Visible;
-
-            // 有可用的 .minecraft 目录才给「立即下载最新版」，否则点了也没地方装
-            var canDownload = !string.IsNullOrEmpty(_currentMinecraftPath)
-                              && Directory.Exists(_currentMinecraftPath)
-                              && !_isInstallingLatest;
-
-            DownloadLatestVersionButton.Visibility = canDownload ? Visibility.Visible : Visibility.Collapsed;
-            if (!canDownload)
-                DownloadLatestProgressPanel.Visibility = Visibility.Collapsed;
-        }
-
-        private void HideVersionEmptyHint()
-        {
-            VersionListView.Visibility = Visibility.Visible;
-            VersionEmptyPanel.Visibility = Visibility.Collapsed;
-        }
-
-        private void ShowFolderEmptyHint(string text)
-        {
-            Folders.Clear();
-            FolderListView.Visibility = Visibility.Collapsed;
-            FolderEmptyHint.Text = text;
-            FolderEmptyHint.Visibility = Visibility.Visible;
-        }
-
-        private void HideFolderEmptyHint()
-        {
-            FolderListView.Visibility = Visibility.Visible;
-            FolderEmptyHint.Visibility = Visibility.Collapsed;
         }
 
         private async void Page1_Loaded(object sender, RoutedEventArgs e)
         {
-            if (_isLoaded) return;
-            _isLoaded = true;
+            UpdateCurrentVersion();
 
-            var cfg = ConfigService.Load();
-
-            foreach (var entry in cfg.Folders)
-            {
-                if (!Directory.Exists(entry.Path)) continue;
-                Folders.Add(new MinecraftFolder
-                {
-                    Path = entry.Path,
-                    DisplayName = string.IsNullOrEmpty(entry.DisplayName) ? Path.GetFileName(entry.Path) : entry.DisplayName,
-                    IsActive = false
-                });
-            }
-
-            if (Folders.Any())
-            {
-                HideFolderEmptyHint();
-
-                var target = Folders.FirstOrDefault(f =>
-                    string.Equals(f.Path, cfg.ActiveFolderPath, StringComparison.OrdinalIgnoreCase))
-                    ?? Folders.First();
-
-                foreach (var f in Folders) f.IsActive = false;
-                target.IsActive = true;
-                _currentMinecraftPath = target.Path;
-
-                await LoadRealVersionsAsync(cfg.ActiveVersionName);
-            }
-            else
-            {
-                ShowFolderEmptyHint("📂 还没有添加任何 .minecraft 文件夹，点击上方「添加文件夹」开始");
-                ShowVersionEmptyHint("👋 添加文件夹后，这里会显示已安装的游戏版本");
-            }
+            if (_loadedOnce) return;
+            _loadedOnce = true;
+            await LoadNewsAsync(false);
         }
 
-        private void SaveConfig()
+        protected override void OnNavigatedTo(NavigationEventArgs e)
         {
-            var cfg = ConfigService.Load();
-            cfg.Folders = Folders.Select(f => new FolderEntry
-            {
-                Path = f.Path,
-                DisplayName = f.DisplayName
-            }).ToList();
-
-            cfg.ActiveFolderPath = Folders.FirstOrDefault(f => f.IsActive)?.Path;
-            cfg.ActiveVersionName = LauncherState.CurrentVersionName;
-
-            cfg.JavaPath = LauncherState.JavaPath;
-            cfg.MaxRamMb = LauncherState.MaxRamMb;
-            cfg.AutoMemory = LauncherState.AutoMemory;
-            cfg.VersionIsolation = LauncherState.VersionIsolation;
-            cfg.AutoIsolation = LauncherState.AutoIsolation;
-
-            ConfigService.Save(cfg);
+            base.OnNavigatedTo(e);
+            UpdateCurrentVersion();
         }
 
-        /// <summary>
-        /// 空列表时的一键安装：拉版本清单，取最新的正式版（release），装上再刷新列表。
-        /// </summary>
-        private async void DownloadLatestVersion_Click(object sender, RoutedEventArgs e)
+        private void UpdateCurrentVersion()
         {
-            if (_isInstallingLatest) return;
-
-            var path = _currentMinecraftPath;
-            if (string.IsNullOrEmpty(path) || !Directory.Exists(path))
+            try
             {
-                await ShowDialogAsync("提示", "还没有可用的 .minecraft 文件夹，请先用「添加文件夹」选一个。");
-                return;
+                var cfg = ConfigService.Load();
+                var name = cfg.ActiveVersionName;
+                CurrentVersionText.Text = string.IsNullOrEmpty(name) ? "当前版本：未选择" : $"当前版本：{name}";
             }
+            catch { }
+        }
 
-            _isInstallingLatest = true;
-            DownloadLatestVersionButton.IsEnabled = false;
-            DownloadLatestProgressPanel.Visibility = Visibility.Visible;
-            DownloadLatestProgressBar.Value = 0;
-            DownloadLatestStatusText.Text = "正在获取版本清单…";
+        // ---------------- 新闻加载 ----------------
+
+        private async Task LoadNewsAsync(bool force)
+        {
+            if (_isLoading) return;
+            _isLoading = true;
+
+            LoadingPanel.Visibility = Visibility.Visible;
+            EmptyPanel.Visibility = Visibility.Collapsed;
+            RefreshNewsButton.IsEnabled = false;
+            NewsStatusText.Text = "正在获取…";
 
             try
             {
-                var manifest = await DownloadService.GetVersionManifestAsync();
+                var feed = await NewsService.LoadAsync(force);
+                _release = feed.Release;
+                _snapshot = feed.Snapshot;
 
-                // 清单本身就是按时间倒序排的，第一个 release 就是最新正式版
-                var latest = manifest.FirstOrDefault(v => v.Type == "release");
-                if (latest == null || string.IsNullOrEmpty(latest.Id))
+                var source = feed.FromCache ? "缓存" : "在线";
+                NewsStatusText.Text = feed.HasAny
+                    ? $"数据更新于 {NewsService.FormatFetchedAt(feed.FetchedAt)}（{source}）"
+                    : "";
+
+                await FillReleaseAsync(feed.Release);
+                await FillSnapshotAsync(feed.Snapshot);
+
+                // 信标在「最新是正式版」时不给快照，这里用 Mojang 清单补一张最新预览版卡
+                if (feed.Snapshot == null)
+                    await FillSnapshotFromMojangAsync();
+
+                // Wiki 正文单独拉，失败不影响上面两张卡
+                await FillUpdateAsync(feed.Release?.VersionId ?? feed.Snapshot?.VersionId);
+
+                LoadingPanel.Visibility = Visibility.Collapsed;
+
+                if (!feed.HasAny)
                 {
-                    DownloadLatestStatusText.Text = "❌ 没能从版本清单里找到正式版";
-                    return;
+                    EmptyText.Text = "接口没有返回版本信息，稍后再试试。";
+                    EmptyPanel.Visibility = Visibility.Visible;
                 }
-
-                DownloadLatestStatusText.Text = $"正在下载 Minecraft {latest.Id}…";
-
-                var launcher = new MinecraftLauncher(new MinecraftPath(path));
-
-                launcher.FileProgressChanged += (_, args) =>
-                {
-                    try
-                    {
-                        if (args.TotalTasks <= 0) return;
-                        var pct = 80.0 * args.ProgressedTasks / args.TotalTasks;
-                        DispatcherQueue.TryEnqueue(() =>
-                        {
-                            DownloadLatestProgressBar.Value = pct;
-                            DownloadLatestStatusText.Text = $"{args.EventType}：{args.Name}";
-                        });
-                    }
-                    catch { }
-                };
-
-                launcher.ByteProgressChanged += (_, args) =>
-                {
-                    try
-                    {
-                        if (args.TotalBytes <= 0) return;
-                        var pct = 80 + 20.0 * args.ProgressedBytes / args.TotalBytes;
-                        DispatcherQueue.TryEnqueue(() => DownloadLatestProgressBar.Value = pct);
-                    }
-                    catch { }
-                };
-
-                await launcher.InstallAsync(latest.Id);
-
-                DispatcherQueue.TryEnqueue(() =>
-                {
-                    DownloadLatestProgressBar.Value = 100;
-                    DownloadLatestStatusText.Text = $"✅ Minecraft {latest.Id} 已安装";
-                });
-
-                await LoadRealVersionsAsync(latest.Id);
-                SaveConfig();
             }
             catch (Exception ex)
             {
-                DownloadLatestStatusText.Text = "❌ 下载失败：" + ex.Message;
+                LoadingPanel.Visibility = Visibility.Collapsed;
+                EmptyText.Text = $"没能获取到新闻：{ex.Message}";
+                EmptyPanel.Visibility = Visibility.Visible;
+                NewsStatusText.Text = "获取失败";
             }
             finally
             {
-                _isInstallingLatest = false;
-                DownloadLatestVersionButton.IsEnabled = true;
-
-                // 装好了列表就有东西了，空面板会被收起来；没装成则按钮留在原地方便重试
-                if (Versions.Count > 0)
-                    DownloadLatestProgressPanel.Visibility = Visibility.Collapsed;
+                _isLoading = false;
+                RefreshNewsButton.IsEnabled = true;
             }
         }
 
-        private async void AddFolder_Click(object sender, RoutedEventArgs e)
+        private async Task FillReleaseAsync(NewsCardInfo? card)
         {
-            try
+            if (card == null)
             {
-                var picker = new FolderPicker();
-                picker.SuggestedStartLocation = PickerLocationId.ComputerFolder;
-                picker.FileTypeFilter.Add("*");
-                picker.CommitButtonText = "选择此文件夹";
-
-                var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(App.MainWindow);
-                WinRT.Interop.InitializeWithWindow.Initialize(picker, hwnd);
-
-                var folder = await picker.PickSingleFolderAsync();
-                if (folder == null) return;
-
-                if (Folders.Any(f => string.Equals(f.Path, folder.Path, StringComparison.OrdinalIgnoreCase)))
-                {
-                    await ShowDialogAsync("提示", "这个文件夹已经在列表里了。");
-                    return;
-                }
-
-                var newFolder = new MinecraftFolder
-                {
-                    DisplayName = folder.Name,
-                    Path = folder.Path,
-                    IsActive = false
-                };
-                Folders.Add(newFolder);
-                HideFolderEmptyHint();
-
-                foreach (var f in Folders) f.IsActive = false;
-                newFolder.IsActive = true;
-                _currentMinecraftPath = folder.Path;
-
-                await LoadRealVersionsAsync();
-                SaveConfig();
-            }
-            catch (Exception ex)
-            {
-                await ShowDialogAsync("错误", ex.Message);
-            }
-        }
-
-        private async Task LoadRealVersionsAsync(string? restoreActiveVersion = null)
-        {
-            Versions.Clear();
-            LauncherState.CurrentMinecraftPath = _currentMinecraftPath;
-            LauncherState.CurrentVersionName = null;
-
-            if (string.IsNullOrEmpty(_currentMinecraftPath))
-            {
-                ShowVersionEmptyHint("请先选择一个 .minecraft 文件夹");
+                ReleaseCard.Visibility = Visibility.Collapsed;
                 return;
             }
 
+            ReleaseCard.Visibility = Visibility.Visible;
+            ReleaseBadgeText.Text = card.TypeBadge;
+            ReleaseTitleText.Text = string.IsNullOrEmpty(card.Title) ? card.VersionId : card.Title;
+
+            // 接口的 intro / translator 经常是 null，空着就别留一行空白
+            ReleaseIntroText.Text = card.Intro;
+            ReleaseIntroText.Visibility = string.IsNullOrEmpty(card.Intro)
+                ? Visibility.Collapsed : Visibility.Visible;
+
+            var meta = $"Minecraft {card.VersionId}";
+            if (!string.IsNullOrEmpty(card.Translator)) meta += $" · 翻译：{card.Translator}";
+            ReleaseMetaText.Text = meta;
+
+            FillVersionInfo(card);
+
+            ReleaseOfficialButton.IsEnabled = !string.IsNullOrEmpty(card.OfficialLink);
+            ReleaseWikiButton.IsEnabled = !string.IsNullOrEmpty(card.WikiLink);
+            ReleaseInstallButton.IsEnabled = !string.IsNullOrEmpty(card.VersionId);
+
+            if (!string.IsNullOrEmpty(card.ImageUrl))
+            {
+                var img = await ModrinthService.LoadImageAsync(card.ImageUrl);
+                if (img != null) ReleaseImage.Source = img;
+            }
+        }
+
+        private void FillVersionInfo(NewsCardInfo? card)
+        {
+            if (card == null)
+            {
+                VersionInfoCard.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            VersionInfoCard.Visibility = Visibility.Visible;
+            InfoVersionText.Text = string.IsNullOrEmpty(card.VersionId) ? "-" : card.VersionId;
+            InfoTypeText.Text = card.TypeBadge;
+            InfoTranslatorText.Text = string.IsNullOrEmpty(card.Translator) ? "未标注" : card.Translator;
+            ServerJarButton.IsEnabled = !string.IsNullOrEmpty(card.ServerJar);
+        }
+
+        private async Task FillSnapshotFromMojangAsync()
+        {
+            SnapshotCard.Visibility = Visibility.Collapsed;
+            _snapshotUrl = null;
+
             try
             {
-                if (!Directory.Exists(_currentMinecraftPath))
+                var latest = await MojangVersionService.GetLatestAsync();
+                if (latest == null || !latest.SnapshotIsNewer || latest.Snapshot == null) return;
+
+                var snap = latest.Snapshot;
+
+                // 顺手拿 Wiki 的要点和配图（可能没有页面，失败就算了）
+                WikiUpdateSummary? wiki = null;
+                try { wiki = await WikiVersionService.GetAsync(snap.Id); } catch { }
+
+                SnapshotCard.Visibility = Visibility.Visible;
+                SnapshotBadgeText.Text = BadgeFor(snap.Id);
+                SnapshotTitleText.Text = snap.Id;
+
+                var points = wiki?.Highlights?.Take(2).ToList() ?? new List<string>();
+                SnapshotIntroText.Text = points.Count > 0
+                    ? string.Join("；", points)
+                    : "预览版本，具体改动见 Wiki。";
+                SnapshotIntroText.Visibility = Visibility.Visible;
+
+                var date = snap.ReleaseTime == default ? "" : $"发布于 {snap.ReleaseTime:yyyy-MM-dd HH:mm}";
+                SnapshotMetaText.Text = date;
+
+                _snapshotUrl = wiki?.Url ?? WikiVersionService.PageUrl(snap.Id);
+                SnapshotOpenButton.IsEnabled = true;
+                SnapshotInstallButton.IsEnabled = true;
+
+                if (!string.IsNullOrEmpty(wiki?.ImageUrl))
                 {
-                    ShowVersionEmptyHint($"⚠️ 目录不存在：{_currentMinecraftPath}");
+                    var img = await ModrinthService.LoadImageAsync(wiki!.ImageUrl);
+                    if (img != null) SnapshotImage.Source = img;
+                }
+            }
+            catch
+            {
+                SnapshotCard.Visibility = Visibility.Collapsed;
+            }
+        }
+
+        private static string BadgeFor(string versionId)
+        {
+            var id = versionId.ToLowerInvariant();
+            if (id.Contains("-rc")) return "发布候选";
+            if (id.Contains("-pre")) return "预发布版";
+            if (id.Contains("snapshot")) return "快照版";
+            if (id.Contains("april")) return "愚人节版";
+            return "预览版";
+        }
+
+        private async Task FillUpdateAsync(string? versionId)
+        {
+            HighlightsPanel.Children.Clear();
+            UpdateFootText.Text = "";
+            ExpandUpdateButton.Visibility = Visibility.Collapsed;
+            _updateItems = new List<string>();
+            _updateExpanded = false;
+            _wikiUrl = null;
+
+            if (string.IsNullOrEmpty(versionId))
+            {
+                UpdateCard.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            UpdateCard.Visibility = Visibility.Visible;
+
+            try
+            {
+                var summary = await WikiVersionService.GetAsync(versionId);
+
+                if (!summary.HasAny)
+                {
+                    UpdateCard.Visibility = Visibility.Collapsed;
                     return;
                 }
 
-                var versionsDir = Path.Combine(_currentMinecraftPath, "versions");
-                if (!Directory.Exists(versionsDir))
-                {
-                    ShowVersionEmptyHint("📭 此目录下没有 versions 文件夹");
-                    return;
-                }
+                _wikiUrl = summary.Url;
+                _updateItems = summary.Highlights;
 
-                // 🚨 启动页只读本地，不联网、也不经过 CmlLib：
-                // 走 CmlLib 的 GetAllVersionsAsync() 时会去解析 .minecraft\versions\version_manifest_v2.json，
-                // 只要那个文件被 PCL/HMCL 之类的进程占着写权限，就会整个抛 "being used by another process"，
-                // 列表直接空白。这里改成纯文件系统扫描。
-                var localVersions = await Task.Run(() => ScanLocalVersions(versionsDir));
+                RenderUpdateItems();
 
-                if (localVersions.Count == 0)
-                {
-                    ShowVersionEmptyHint("📭 没有找到任何完整的已安装版本");
-                    return;
-                }
-
-                // 🚨 智能过滤：找出所有被用作“底包依赖”的原版版本
-                var parentVersionsUsed = new HashSet<string>(
-                    localVersions.Where(v => !string.IsNullOrEmpty(v.Parent)).Select(v => v.Parent!));
-
-                // 🚨 执行过滤
-                var displayVersions = localVersions.Where(v =>
-                {
-                    // 如果它是某个版本的底包
-                    if (parentVersionsUsed.Contains(v.Name))
-                    {
-                        var vDir = Path.Combine(versionsDir, v.Name);
-                        bool hasMods = Directory.Exists(Path.Combine(vDir, "mods")) && Directory.GetFiles(Path.Combine(vDir, "mods"), "*.*", SearchOption.TopDirectoryOnly).Length > 0;
-                        bool hasSaves = Directory.Exists(Path.Combine(vDir, "saves")) && Directory.GetDirectories(Path.Combine(vDir, "saves")).Length > 0;
-
-                        // 如果没 mods、没存档，也不是当前正在使用的激活版本，就把它隐藏掉
-                        if (!hasMods && !hasSaves && v.Name != restoreActiveVersion && v.Name != LauncherState.CurrentVersionName)
-                        {
-                            return false; // 隐藏纯底包
-                        }
-                    }
-                    return true;
-                }).ToList();
-
-                if (displayVersions.Count == 0)
-                {
-                    ShowVersionEmptyHint("📭 没有找到任何完整的已安装版本");
-                    return;
-                }
-
-                string? activeName = restoreActiveVersion;
-                if (string.IsNullOrEmpty(activeName) || !displayVersions.Any(v => v.Name == activeName))
-                {
-                    activeName = displayVersions.First().Name;
-                }
-
-                HideVersionEmptyHint();
-                foreach (var v in displayVersions)
-                {
-                    bool active = (v.Name == activeName);
-                    Versions.Add(new GameVersion
-                    {
-                        Id = v.Name,
-                        DisplayName = v.Name,
-                        Path = Path.Combine(versionsDir, v.Name),
-                        IsActive = active
-                    });
-
-                    if (active)
-                    {
-                        LauncherState.CurrentVersionName = v.Name;
-                        LauncherState.CurrentMinecraftPath = _currentMinecraftPath;
-                    }
-                }
+                var foot = $"共 {_updateItems.Count} 项改动";
+                if (summary.FixCount > 0) foot += $"，修复 {summary.FixCount} 个漏洞";
+                UpdateFootText.Text = foot;
             }
-            catch (UnauthorizedAccessException)
+            catch
             {
-                ShowVersionEmptyHint("🚫 权限被拒绝，请尝试重新选择文件夹");
-            }
-            catch (Exception ex)
-            {
-                ShowVersionEmptyHint($"❌ 读取失败：{ex.Message}");
+                UpdateCard.Visibility = Visibility.Collapsed;
             }
         }
 
-        private sealed class LocalVersion
+        private void RenderUpdateItems()
         {
-            public string Name = "";
-            public string? Parent;
-            public string? ReleaseTime;
-        }
+            HighlightsPanel.Children.Clear();
 
-        /// <summary>
-        /// 纯本地扫描 versions 目录：xxx.json 存在，并且「有 jar」或「inheritsFrom 指向别的版本」才算可用。
-        /// 完全不联网、不碰 CmlLib，所以不会再被别的进程锁住 manifest 拖崩。
-        /// </summary>
-        private static List<LocalVersion> ScanLocalVersions(string versionsDir)
-        {
-            var list = new List<LocalVersion>();
+            var take = _updateExpanded ? _updateItems.Count : Math.Min(UpdatePreviewCount, _updateItems.Count);
 
-            string[] dirs;
-            try { dirs = Directory.GetDirectories(versionsDir); }
-            catch { return list; }
-
-            foreach (var dir in dirs)
+            for (int i = 0; i < take; i++)
             {
-                var name = Path.GetFileName(dir);
-                var jsonFile = Path.Combine(dir, name + ".json");
-                if (!File.Exists(jsonFile)) continue;
+                var row = new Grid { ColumnSpacing = 8 };
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-                string json;
-                try { json = ReadAllTextShared(jsonFile); }
-                catch { continue; }   // 被别的进程锁着就先跳过这个版本，不影响整页
-
-                if (string.IsNullOrWhiteSpace(json)) continue;
-
-                string? parent = null;
-                string? releaseTime = null;
-
-                try
+                var dot = new TextBlock
                 {
-                    using var doc = JsonDocument.Parse(json);
-                    if (doc.RootElement.TryGetProperty("inheritsFrom", out var inherit))
-                        parent = inherit.GetString();
-                    if (doc.RootElement.TryGetProperty("releaseTime", out var rt))
-                        releaseTime = rt.GetString();
-                }
-                catch { continue; }   // json 写坏了就当这个版本不存在
-
-                bool hasJar = File.Exists(Path.Combine(dir, name + ".jar"));
-                if (!hasJar && string.IsNullOrEmpty(parent)) continue;   // 没 jar 又不继承 = 安装不完整
-
-                list.Add(new LocalVersion { Name = name, Parent = parent, ReleaseTime = releaseTime });
-            }
-
-            // 新的排前面：优先 releaseTime（ISO 时间字符串可直接比较），没有就按名字倒序
-            list.Sort((a, b) =>
-            {
-                var cmp = string.CompareOrdinal(b.ReleaseTime ?? "", a.ReleaseTime ?? "");
-                return cmp != 0 ? cmp : string.CompareOrdinal(b.Name, a.Name);
-            });
-
-            return list;
-        }
-
-        /// <summary>以「允许其他进程同时读写」的方式打开文件，绕开 sharing violation。</summary>
-        private static string ReadAllTextShared(string path)
-        {
-            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            using var sr = new StreamReader(fs);
-            return sr.ReadToEnd();
-        }
-
-        private async Task ShowDialogAsync(string title, string message)
-        {
-            if (this.XamlRoot == null) return;
-            var dialog = new ContentDialog
-            {
-                Title = title,
-                Content = message,
-                CloseButtonText = "确定",
-                XamlRoot = this.XamlRoot
-            };
-            try { await dialog.ShowAsync(); } catch { }
-        }
-
-        private void ActivateVersion_Click(object sender, RoutedEventArgs e)
-        {
-            if (sender is Button btn && btn.Tag is GameVersion ver)
-            {
-                foreach (var v in Versions) v.IsActive = false;
-                ver.IsActive = true;
-                LauncherState.CurrentVersionName = ver.Id;
-                LauncherState.CurrentMinecraftPath = _currentMinecraftPath;
-                SaveConfig();
-
-                // 左上角「当前版本」跟着刷新
-                (App.MainWindow as MainWindow)?.UpdateVersionDisplay();
-            }
-        }
-
-        private void VersionDetail_Click(object sender, RoutedEventArgs e)
-        {
-            if (sender is Button btn && btn.Tag is GameVersion ver)
-            {
-                this.Frame?.Navigate(typeof(Page4), ver.Id);
-            }
-        }
-
-        private void AddVersion_Click(object sender, RoutedEventArgs e)
-        {
-            this.Frame?.Navigate(typeof(Page2));
-        }
-
-        private async void SwitchFolder_Click(object sender, RoutedEventArgs e)
-        {
-            if (sender is Button btn && btn.Tag is MinecraftFolder folder)
-            {
-                foreach (var f in Folders) f.IsActive = false;
-                folder.IsActive = true;
-                _currentMinecraftPath = folder.Path;
-                await LoadRealVersionsAsync();
-                SaveConfig();
-            }
-        }
-
-        private async void RenameFolder_Click(object sender, RoutedEventArgs e)
-        {
-            if (sender is Button btn && btn.Tag is MinecraftFolder folder)
-            {
-                if (this.XamlRoot == null) return;
-                var dialog = new ContentDialog
-                {
-                    Title = "重命名文件夹",
-                    Content = new TextBox { Text = folder.DisplayName },
-                    PrimaryButtonText = "确定",
-                    CloseButtonText = "取消",
-                    DefaultButton = ContentDialogButton.Primary,
-                    XamlRoot = this.XamlRoot
+                    Text = "·",
+                    FontSize = 13,
+                    VerticalAlignment = VerticalAlignment.Top,
+                    Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.ColorHelper.FromArgb(255, 0x9A, 0x9A, 0x9A))
                 };
-                try
+
+                var text = new TextBlock
                 {
-                    if (await dialog.ShowAsync() == ContentDialogResult.Primary)
-                    {
-                        folder.DisplayName = ((TextBox)dialog.Content).Text;
-                        SaveConfig();
-                    }
-                }
-                catch { }
+                    Text = _updateItems[i],
+                    FontSize = 12.5,
+                    TextWrapping = TextWrapping.Wrap,
+                    LineHeight = 18,
+                    Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.ColorHelper.FromArgb(255, 0xD0, 0xD0, 0xD0))
+                };
+
+                Grid.SetColumn(dot, 0);
+                Grid.SetColumn(text, 1);
+                row.Children.Add(dot);
+                row.Children.Add(text);
+                HighlightsPanel.Children.Add(row);
+            }
+
+            if (_updateItems.Count > UpdatePreviewCount)
+            {
+                ExpandUpdateButton.Visibility = Visibility.Visible;
+                ExpandUpdateText.Text = _updateExpanded
+                    ? "收起"
+                    : $"展开全部 {_updateItems.Count} 条";
+            }
+            else
+            {
+                ExpandUpdateButton.Visibility = Visibility.Collapsed;
             }
         }
 
-        private async void DeleteFolder_Click(object sender, RoutedEventArgs e)
+        private void ExpandUpdate_Click(object sender, RoutedEventArgs e)
         {
-            if (sender is not Button btn || btn.Tag is not MinecraftFolder folder) return;
+            _updateExpanded = !_updateExpanded;
+            RenderUpdateItems();
+        }
 
-            if (this.XamlRoot == null) return;
-            var confirm = new ContentDialog
+        private async Task FillSnapshotAsync(NewsCardInfo? card)
+        {
+            if (card == null)
             {
-                Title = "从列表中移除？",
-                Content = new TextBlock
-                {
-                    Text = $"将把以下文件夹从启动器列表中移除：\n\n{folder.Path}\n\n⚠️ 不会删除你磁盘上的任何文件。",
-                    TextWrapping = TextWrapping.Wrap
-                },
-                PrimaryButtonText = "移除",
-                CloseButtonText = "取消",
-                DefaultButton = ContentDialogButton.Close,
-                XamlRoot = this.XamlRoot
-            };
-
-            ContentDialogResult result;
-            try { result = await confirm.ShowAsync(); } catch { return; }
-            if (result != ContentDialogResult.Primary) return;
-
-            Folders.Remove(folder);
-            if (!Folders.Any())
-                ShowFolderEmptyHint("📂 还没有添加任何 .minecraft 文件夹，点击上方「添加文件夹」开始");
-
-            if (folder.IsActive)
-            {
-                _currentMinecraftPath = null;
-                LauncherState.CurrentMinecraftPath = null;
-                LauncherState.CurrentVersionName = null;
-
-                if (Folders.Any())
-                {
-                    var next = Folders.First();
-                    next.IsActive = true;
-                    _currentMinecraftPath = next.Path;
-                    await LoadRealVersionsAsync();
-                }
-                else
-                {
-                    ShowVersionEmptyHint("👋 添加文件夹后，这里会显示已安装的游戏版本");
-                }
+                SnapshotCard.Visibility = Visibility.Collapsed;
+                return;
             }
-            SaveConfig();
+
+            SnapshotCard.Visibility = Visibility.Visible;
+            _snapshotUrl = string.IsNullOrEmpty(card.OfficialLink) ? WikiVersionService.PageUrl(card.VersionId) : card.OfficialLink;
+            SnapshotInstallButton.IsEnabled = !string.IsNullOrEmpty(card.VersionId);
+            SnapshotBadgeText.Text = card.TypeBadge;
+            SnapshotTitleText.Text = string.IsNullOrEmpty(card.Title) ? card.VersionId : card.Title;
+            SnapshotIntroText.Text = card.Intro;
+
+            var meta = $"Minecraft {card.VersionId}";
+            if (!string.IsNullOrEmpty(card.Translator)) meta += $" · 翻译：{card.Translator}";
+            SnapshotMetaText.Text = meta;
+
+            SnapshotOpenButton.IsEnabled = !string.IsNullOrEmpty(card.OfficialLink);
+
+            if (!string.IsNullOrEmpty(card.ImageUrl))
+            {
+                var img = await ModrinthService.LoadImageAsync(card.ImageUrl);
+                if (img != null) SnapshotImage.Source = img;
+            }
+        }
+
+        // ---------------- 交互 ----------------
+
+        private async void RefreshNews_Click(object sender, RoutedEventArgs e) => await LoadNewsAsync(true);
+
+        private async void RetryNews_Click(object sender, RoutedEventArgs e) => await LoadNewsAsync(true);
+
+        private void ReleaseOfficial_Click(object sender, RoutedEventArgs e) => OpenUrl(_release?.OfficialLink);
+
+        private void ReleaseWiki_Click(object sender, RoutedEventArgs e) => OpenUrl(_release?.WikiLink);
+
+        private void SnapshotOpen_Click(object sender, RoutedEventArgs e) => OpenUrl(_snapshotUrl ?? _snapshot?.OfficialLink);
+
+        private void SnapshotInstall_Click(object sender, RoutedEventArgs e)
+        {
+            var id = _snapshot?.VersionId;
+            if (string.IsNullOrEmpty(id)) id = SnapshotTitleText.Text;
+            if (string.IsNullOrEmpty(id)) return;
+            Frame?.Navigate(typeof(Page5), id);
+        }
+
+        private void ReleaseInstall_Click(object sender, RoutedEventArgs e)
+        {
+            var id = _release?.VersionId;
+            if (string.IsNullOrEmpty(id)) return;
+            Frame?.Navigate(typeof(Page5), id);
+        }
+
+        private void OpenVersionSelect_Click(object sender, RoutedEventArgs e) => Frame?.Navigate(typeof(Page10));
+
+        private void ServerJar_Click(object sender, RoutedEventArgs e) => OpenUrl(_release?.ServerJar);
+
+        private void MoreNews_Click(object sender, RoutedEventArgs e) => OpenUrl("https://news.bugjump.net/");
+
+        private void WikiPage_Click(object sender, RoutedEventArgs e) => OpenUrl(_wikiUrl ?? (_release != null ? WikiVersionService.PageUrl(_release.VersionId) : null));
+
+        private static void OpenUrl(string? url)
+        {
+            if (string.IsNullOrEmpty(url)) return;
+            try { Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true }); }
+            catch { }
         }
     }
 }
