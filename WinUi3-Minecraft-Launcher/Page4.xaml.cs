@@ -1037,6 +1037,22 @@ namespace WinUi3_Minecraft_Launcher
             catch (Exception ex) { _ = ShowDialogAsync("打开失败", ex.Message); }
         }
 
+        /// <summary>进安装页的「修改模式」：原地换加载器，实例名不变。</summary>
+        private async void ModifyInstall_Click(object sender, RoutedEventArgs e)
+        {
+            if (string.IsNullOrEmpty(_minecraftPath) || string.IsNullOrEmpty(_versionName))
+            {
+                await ShowDialogAsync("提示", "还没选版本呢，先在列表里点一个。");
+                return;
+            }
+
+            Frame?.Navigate(typeof(Page5), new ModifyInstallArgs
+            {
+                MinecraftPath = _minecraftPath,
+                InstanceName = _versionName
+            });
+        }
+
         private async Task ShowDialogAsync(string title, string message)
         {
             if (this.XamlRoot == null) return;

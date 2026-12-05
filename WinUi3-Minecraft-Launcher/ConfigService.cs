@@ -210,12 +210,6 @@ namespace WinUi3_Minecraft_Launcher
     {
         public const string RegistryPath = @"SOFTWARE\WML";
 
-        /// <summary>1 = 下载功能被禁用（顶部「下载」入口直接隐藏，Page2 也进不去）。</summary>
-        public static bool DisableDownload => Read("DisableDownload");
-
-        /// <summary>1 = 整合包渠道被禁用（Modrinth 整合包搜索不可用）。</summary>
-        public static bool DisableModrinthPack => Read("DisableModrinthPack");
-
         /// <summary>1 = 启用新版「更多」页：左侧导航 + 百宝箱（开发调试用）。</summary>
         public static bool DisableNewMorePage => Read("DisableNewMorePage");
 
@@ -247,9 +241,7 @@ namespace WinUi3_Minecraft_Launcher
         /// <summary>给百宝箱看的开关快照。</summary>
         public static string Snapshot()
         {
-            return $"DisableDownload = {Bool(DisableDownload)}\n" +
-                   $"DisableModrinthPack = {Bool(DisableModrinthPack)}\n" +
-                   $"DisableNewMorePage = {Bool(DisableNewMorePage)}\n" +
+            return $"DisableNewMorePage = {Bool(DisableNewMorePage)}\n" +
                    $"DisableOfflineSkin = {Bool(DisableOfflineSkin)}";
         }
 
@@ -315,6 +307,9 @@ namespace WinUi3_Minecraft_Launcher
                         case "CommunitySource": config.CommunitySource = int.Parse(val); break;
                         case "FileNameFormat": config.FileNameFormat = int.Parse(val); break;
                         case "ModManageStyle": config.ModManageStyle = int.Parse(val); break;
+                        case "ResourceFilterVersion": config.ResourceFilterVersion = string.IsNullOrEmpty(val) ? "全部版本" : val; break;
+                        case "ResourceFilterLoader": config.ResourceFilterLoader = string.IsNullOrEmpty(val) ? "全部" : val; break;
+                        case "ResourceFilterSort": config.ResourceFilterSort = int.TryParse(val, out var rfs) ? rfs : 0; break;
                         case "ShowReleaseUpdate": config.ShowReleaseUpdate = bool.Parse(val); break;
                         case "ShowSnapshotUpdate": config.ShowSnapshotUpdate = bool.Parse(val); break;
                         case "AutoSetChinese": config.AutoSetChinese = bool.Parse(val); break;
@@ -409,6 +404,9 @@ namespace WinUi3_Minecraft_Launcher
                     $"CommunitySource={config.CommunitySource}",
                     $"FileNameFormat={config.FileNameFormat}",
                     $"ModManageStyle={config.ModManageStyle}",
+                    $"ResourceFilterVersion={config.ResourceFilterVersion}",
+                    $"ResourceFilterLoader={config.ResourceFilterLoader}",
+                    $"ResourceFilterSort={config.ResourceFilterSort}",
                     $"ShowReleaseUpdate={config.ShowReleaseUpdate}",
                     $"ShowSnapshotUpdate={config.ShowSnapshotUpdate}",
                     $"AutoSetChinese={config.AutoSetChinese}",

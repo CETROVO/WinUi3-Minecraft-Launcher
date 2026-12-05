@@ -62,6 +62,7 @@ namespace WinUi3_Minecraft_Launcher
                 navItems.Add("离线皮肤");
 
             navItems.Add("实验性");
+            navItems.Add("实例信息");
             navItems.Add("其他");
 
             SettingsNavList.ItemsSource = navItems;
@@ -230,7 +231,128 @@ namespace WinUi3_Minecraft_Launcher
                 OfflineSkinPanel.Visibility = category == "离线皮肤" ? Visibility.Visible : Visibility.Collapsed;
                 ExperimentalPanel.Visibility = category == "实验性" ? Visibility.Visible : Visibility.Collapsed;
                 OtherPanel.Visibility = category == "其他" ? Visibility.Visible : Visibility.Collapsed;
+                InstancePanel.Visibility = category == "实例信息" ? Visibility.Visible : Visibility.Collapsed;
+
+                if (category == "实例信息") LoadInstanceInfo();
             }
+        }
+
+        /// <summary>设置页的「实例信息」：读当前启动实例的 JSON 与目录，画一张概览卡。</summary>
+        private void LoadInstanceInfo()
+        {
+            var mcDir = LauncherState.CurrentMinecraftPath ?? "";
+            var name = LauncherState.CurrentVersionName ?? "";
+
+            if (string.IsNullOrEmpty(mcDir) || string.IsNullOrEmpty(name))
+            {
+                InstanceHintText.Text = "当前没有选中的实例，去「启动」页选一个版本。";
+                InstIdText.Text = "-";
+                InstGameVersionText.Text = "-";
+                InstLoaderText.Text = "-";
+                InstJavaText.Text = "-";
+                InstModsText.Text = "0";
+                InstSavesText.Text = "0";
+                InstPacksText.Text = "0";
+                InstShadersText.Text = "0";
+                InstPathText.Text = "-";
+                return;
+            }
+
+            var info = InstanceInstallService.Inspect(mcDir, name);
+            var versionDir = Path.Combine(mcDir, "versions", name);
+
+            InstanceHintText.Text = $"当前启动实例：{name}。换加载器请到「实例管理」，别在这乱点（笑）。";
+
+            InstIdText.Text = name;
+            InstGameVersionText.Text = string.IsNullOrEmpty(info.BaseVersion) ? "-" : info.BaseVersion;
+            InstLoaderText.Text = info.IsLoader
+                ? (string.IsNullOrEmpty(info.LoaderVersion) ? info.Loader : $"{info.Loader} {info.LoaderVersion}")
+                : "原版 (Vanilla)";
+            InstJavaText.Text = info.JavaMajor > 0 ? $"Java {info.JavaMajor}" : "未指定";
+            InstPathText.Text = versionDir;
+
+            InstModsText.Text = CountInstanceItems(versionDir, mcDir, "mods", "*.jar").ToString();
+            InstSavesText.Text = CountInstanceDirs(mcDir, versionDir, "saves").ToString();
+            InstPacksText.Text = CountInstanceItems(versionDir, mcDir, "resourcepacks", "*").ToString();
+            InstShadersText.Text = CountInstanceItems(versionDir, mcDir, "shaderpacks", "*").ToString();
+        }
+
+        /// <summary>快捷打开：按 Tag 找目录，没有的顺手建一个，别让按钮点了没反应。</summary>
+        private async void OpenKnownFolder_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is not Button btn || btn.Tag is not string kind) return;
+
+            var mcDir = LauncherState.CurrentMinecraftPath ?? "";
+            var name = LauncherState.CurrentVersionName ?? "";
+
+            if (string.IsNullOrEmpty(mcDir) && kind != "wmlconfig")
+            {
+                await new ContentDialog
+                {
+                    Title = "还没选 .minecraft",
+                    Content = "先去「启动」页挑一个 .minecraft 文件夹。",
+                    CloseButtonText = "知道了",
+                    XamlRoot = this.XamlRoot
+                }.ShowAsync();
+                return;
+            }
+
+            var instanceDir = Path.Combine(mcDir, "versions", name);
+
+            var target = kind switch
+            {
+                "minecraft" => mcDir,
+                "versions" => Path.Combine(mcDir, "versions"),
+                "instance" => instanceDir,
+                "mods" => FirstExisting(Path.Combine(instanceDir, "mods"), Path.Combine(mcDir, "mods")),
+                "saves" => FirstExisting(Path.Combine(instanceDir, "saves"), Path.Combine(mcDir, "saves")),
+                "resourcepacks" => FirstExisting(Path.Combine(instanceDir, "resourcepacks"), Path.Combine(mcDir, "resourcepacks")),
+                "logs" => FirstExisting(Path.Combine(instanceDir, "logs"), Path.Combine(mcDir, "logs")),
+                "config" => FirstExisting(Path.Combine(instanceDir, "config"), Path.Combine(mcDir, "config")),
+                "wmlconfig" => AppPaths.ConfigDir,
+                _ => ""
+            };
+
+            if (string.IsNullOrEmpty(target)) return;
+
+            try
+            {
+                if (!Directory.Exists(target)) Directory.CreateDirectory(target);
+                Process.Start(new ProcessStartInfo { FileName = target, UseShellExecute = true });
+            }
+            catch { }
+        }
+
+        /// <summary>版本隔离目录优先，没有再落到 .minecraft 根。</summary>
+        private static string FirstExisting(string isolated, string fallback)
+            => Directory.Exists(isolated) ? isolated : fallback;
+
+        private static int CountInstanceItems(string versionDir, string mcDir, string sub, string pattern)
+        {
+            try
+            {
+                var dir = Path.Combine(versionDir, sub);
+                if (!Directory.Exists(dir)) dir = Path.Combine(mcDir, sub);
+                if (!Directory.Exists(dir)) return 0;
+
+                return Directory.GetFiles(dir, pattern, SearchOption.TopDirectoryOnly)
+                    .Count(f => !f.EndsWith(".txt", StringComparison.OrdinalIgnoreCase) &&
+                                !f.EndsWith(".disabled", StringComparison.OrdinalIgnoreCase));
+            }
+            catch { return 0; }
+        }
+
+        private static int CountInstanceDirs(string mcDir, string versionDir, string sub)
+        {
+            try
+            {
+                var dir = Path.Combine(versionDir, sub);
+                if (!Directory.Exists(dir)) dir = Path.Combine(mcDir, sub);
+                if (!Directory.Exists(dir)) return 0;
+
+                return Directory.GetDirectories(dir).Length;
+            }
+            catch { return 0; }
         }
 
         private void LoadConfigToUI()

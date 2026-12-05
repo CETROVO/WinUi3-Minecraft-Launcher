@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Net.Http;
@@ -22,6 +22,10 @@ namespace WinUi3_Minecraft_Launcher
     {
         public MojangVersionEntry? Release { get; set; }
         public MojangVersionEntry? Snapshot { get; set; }
+
+        /// <summary>清单里最近的若干个正式版（含最新），用于「往期更新」。</summary>
+        public List<MojangVersionEntry> RecentReleases { get; set; } = new();
+
         public DateTime FetchedAt { get; set; }
         public bool FromCache { get; set; }
 
@@ -104,31 +108,39 @@ namespace WinUi3_Minecraft_Launcher
 
             var info = new MojangLatestInfo();
 
+            MojangVersionEntry ReadEntry(JsonElement v, string id)
+            {
+                var entry = new MojangVersionEntry
+                {
+                    Id = id,
+                    Type = v.TryGetProperty("type", out var t) ? t.GetString() ?? "" : "",
+                    Url = v.TryGetProperty("url", out var u) ? u.GetString() ?? "" : ""
+                };
+
+                if (v.TryGetProperty("releaseTime", out var rt) &&
+                    DateTime.TryParse(rt.GetString(), out var dt))
+                {
+                    entry.ReleaseTime = dt.ToLocalTime();
+                }
+
+                return entry;
+            }
+
             foreach (var v in versions.EnumerateArray())
             {
                 var id = v.TryGetProperty("id", out var idEl) ? idEl.GetString() : null;
                 if (string.IsNullOrEmpty(id)) continue;
 
-                if (id == releaseId || id == snapshotId)
-                {
-                    var entry = new MojangVersionEntry
-                    {
-                        Id = id,
-                        Type = v.TryGetProperty("type", out var t) ? t.GetString() ?? "" : "",
-                        Url = v.TryGetProperty("url", out var u) ? u.GetString() ?? "" : ""
-                    };
+                var type = v.TryGetProperty("type", out var t2) ? t2.GetString() ?? "" : "";
 
-                    if (v.TryGetProperty("releaseTime", out var rt) &&
-                        DateTime.TryParse(rt.GetString(), out var dt))
-                    {
-                        entry.ReleaseTime = dt.ToLocalTime();
-                    }
+                // 清单本身按发布时间倒序，取前几个 release 就是「往期」
+                if (type == "release" && info.RecentReleases.Count < 6)
+                    info.RecentReleases.Add(ReadEntry(v, id));
 
-                    if (id == releaseId) info.Release = entry;
-                    if (id == snapshotId) info.Snapshot = entry;
-                }
+                if (id == releaseId) info.Release = ReadEntry(v, id);
+                if (id == snapshotId) info.Snapshot = ReadEntry(v, id);
 
-                if (info.Release != null && info.Snapshot != null) break;
+                if (info.Release != null && info.Snapshot != null && info.RecentReleases.Count >= 6) break;
             }
 
             return info;
@@ -155,4 +167,3 @@ namespace WinUi3_Minecraft_Launcher
         }
     }
 }
-//（注：内容由AI生成）

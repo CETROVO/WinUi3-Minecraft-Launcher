@@ -18,6 +18,10 @@
         <!-- 顶部：版本名 -->
         <Border Grid.Row="0" Background="#20FFFFFF" CornerRadius="8" BorderThickness="1" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" Padding="16,16" Margin="0,0,0,20">
             <Grid ColumnSpacing="15">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
@@ -30,6 +34,17 @@
                     <TextBlock Text="MC" FontSize="16" FontWeight="Bold" Foreground="#1A1A1A" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                 </Border>
                 <TextBox Grid.Column="2" x:Name="VersionNameTextBox" Text="加载中..." FontSize="22" FontWeight="Bold" Background="Transparent" BorderThickness="0" Padding="0" VerticalAlignment="Center" PlaceholderText="输入实例名称" TextChanged="VersionNameTextBox_TextChanged" />
+
+                <!-- 修改安装时的提示条 -->
+                <Border Grid.Row="1" Grid.ColumnSpan="3" x:Name="ModifyBanner" Visibility="Collapsed"
+                        Background="#180078D4" BorderThickness="1" BorderBrush="#400078D4"
+                        CornerRadius="6" Padding="12,8" Margin="0,10,0,0">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon Glyph="&#xE713;" FontSize="13" Foreground="#4CC2FF" VerticalAlignment="Center" />
+                        <TextBlock x:Name="ModifyBannerText" Text="" FontSize="12" TextWrapping="Wrap"
+                                   VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+                </Border>
             </Grid>
         </Border>
 
@@ -41,25 +56,36 @@
             </Grid.ColumnDefinitions>
 
             <!-- 左侧加载器列表 -->
-            <ListView x:Name="LoaderListView" Grid.Column="0" 
+            <Grid Grid.Column="0" RowSpacing="6">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <TextBlock x:Name="LoaderDetectHint" Text="正在检测该版本支持的加载器…" FontSize="11"
+                           TextWrapping="Wrap" Margin="2,0,2,0"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+
+                <ListView x:Name="LoaderListView" Grid.Row="1"
                       Background="#10FFFFFF" CornerRadius="8"
                       BorderThickness="1" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
                       SelectionMode="Single" SelectionChanged="LoaderListView_SelectionChanged">
-                <ListView.ItemContainerStyle>
-                    <Style TargetType="ListViewItem">
-                        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-                        <Setter Property="Padding" Value="0"/>
-                        <Setter Property="Margin" Value="0,0,0,4"/>
-                    </Style>
-                </ListView.ItemContainerStyle>
-                <ListView.ItemTemplate>
-                    <DataTemplate x:DataType="local:LoaderItem">
-                        <Grid MinHeight="44" Padding="12,8">
-                            <TextBlock Text="{x:Bind Name}" FontSize="14" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
-                        </Grid>
-                    </DataTemplate>
-                </ListView.ItemTemplate>
-            </ListView>
+                    <ListView.ItemContainerStyle>
+                        <Style TargetType="ListViewItem">
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                            <Setter Property="Padding" Value="0"/>
+                            <Setter Property="Margin" Value="0,0,0,4"/>
+                        </Style>
+                    </ListView.ItemContainerStyle>
+                    <ListView.ItemTemplate>
+                        <DataTemplate x:DataType="local:LoaderItem">
+                            <Grid MinHeight="44" Padding="12,8">
+                                <TextBlock Text="{x:Bind Name}" FontSize="14" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                            </Grid>
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                </ListView>
+            </Grid>
 
             <!-- 右侧配置面板 -->
             <Grid Grid.Column="1">
@@ -113,6 +139,19 @@
                                     <ToggleSwitch x:Name="NeoForgeToggle" Header="使用该模组加载器" IsOn="False" OnContent="已启用" OffContent="未启用" Toggled="NeoForgeToggle_Toggled"/>
                                     <TextBlock Text="选择 NeoForge 版本" FontSize="16" FontWeight="SemiBold" />
                                     <ComboBox x:Name="NeoForgeVersionCombo" HorizontalAlignment="Stretch" MinHeight="44" SelectionChanged="NeoForgeVersionCombo_SelectionChanged" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- LiteLoader -->
+                        <StackPanel x:Name="LiteLoaderPanel" Spacing="15" Visibility="Collapsed">
+                            <Border Background="#10FFFFFF" CornerRadius="8" Padding="20">
+                                <StackPanel Spacing="12">
+                                    <ToggleSwitch x:Name="LiteLoaderToggle" Header="使用 LiteLoader" IsOn="False" OnContent="已启用" OffContent="未启用" Toggled="LiteLoaderToggle_Toggled"/>
+                                    <TextBlock Text="选择 LiteLoader 版本" FontSize="16" FontWeight="SemiBold" />
+                                    <ComboBox x:Name="LiteLoaderVersionCombo" HorizontalAlignment="Stretch" MinHeight="44" SelectionChanged="LiteLoaderVersionCombo_SelectionChanged" />
+                                    <TextBlock Text="适用于 1.5.2 ~ 1.12.2 的老版本，和 Forge 一起用请选对应版本。"
+                                               FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
                                 </StackPanel>
                             </Border>
                         </StackPanel>

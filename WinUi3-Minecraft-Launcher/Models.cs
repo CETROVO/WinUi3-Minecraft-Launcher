@@ -86,6 +86,11 @@ namespace WinUi3_Minecraft_Launcher
 
         // 社区资源设置
         public int CommunitySource { get; set; } = 0;
+
+        // 资源面板上次的筛选（下次进页面接着用）
+        public string ResourceFilterVersion { get; set; } = "全部版本";
+        public string ResourceFilterLoader { get; set; } = "全部";
+        public int ResourceFilterSort { get; set; } = 0;
         public int FileNameFormat { get; set; } = 0;
         public int ModManageStyle { get; set; } = 0;
 

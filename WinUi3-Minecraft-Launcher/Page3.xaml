@@ -508,6 +508,106 @@
 
                 </StackPanel>
             </ScrollViewer>
+
+            <!-- 面板：实例信息（版本详情里挪过来的那张卡） -->
+            <ScrollViewer x:Name="InstancePanel" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                <StackPanel Spacing="16" MaxWidth="1000">
+                    <StackPanel Spacing="4">
+                        <TextBlock Text="实例信息" FontSize="16" FontWeight="SemiBold" Foreground="#0078D4" Margin="0,10,0,0" />
+                        <TextBlock x:Name="InstanceHintText" Text="当前没有选中的实例。" FontSize="12" Foreground="Gray" TextWrapping="Wrap" />
+                    </StackPanel>
+
+                    <Border Background="#10FFFFFF" CornerRadius="8" BorderThickness="1"
+                            BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" Padding="18">
+                        <Grid ColumnSpacing="30" RowSpacing="10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+
+                            <TextBlock Grid.Row="0" Grid.Column="0" Text="版本 ID" Foreground="Gray" FontSize="12" VerticalAlignment="Center" />
+                            <TextBlock x:Name="InstIdText" Grid.Row="0" Grid.Column="1" Text="-" FontWeight="SemiBold"
+                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+
+                            <TextBlock Grid.Row="0" Grid.Column="2" Text="游戏版本" Foreground="Gray" FontSize="12" VerticalAlignment="Center" />
+                            <TextBlock x:Name="InstGameVersionText" Grid.Row="0" Grid.Column="3" Text="-" FontWeight="SemiBold" VerticalAlignment="Center" />
+
+                            <TextBlock Grid.Row="1" Grid.Column="0" Text="加载器" Foreground="Gray" FontSize="12" VerticalAlignment="Center" />
+                            <TextBlock x:Name="InstLoaderText" Grid.Row="1" Grid.Column="1" Text="-" FontWeight="SemiBold"
+                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+
+                            <TextBlock Grid.Row="1" Grid.Column="2" Text="所需 Java" Foreground="Gray" FontSize="12" VerticalAlignment="Center" />
+                            <TextBlock x:Name="InstJavaText" Grid.Row="1" Grid.Column="3" Text="-" FontWeight="SemiBold" VerticalAlignment="Center" />
+
+                            <TextBlock Grid.Row="2" Grid.Column="0" Text="模组" Foreground="Gray" FontSize="12" VerticalAlignment="Center" />
+                            <TextBlock x:Name="InstModsText" Grid.Row="2" Grid.Column="1" Text="0" FontWeight="SemiBold" VerticalAlignment="Center" />
+
+                            <TextBlock Grid.Row="2" Grid.Column="2" Text="存档" Foreground="Gray" FontSize="12" VerticalAlignment="Center" />
+                            <TextBlock x:Name="InstSavesText" Grid.Row="2" Grid.Column="3" Text="0" FontWeight="SemiBold" VerticalAlignment="Center" />
+
+                            <TextBlock Grid.Row="3" Grid.Column="0" Text="资源包" Foreground="Gray" FontSize="12" VerticalAlignment="Center" />
+                            <TextBlock x:Name="InstPacksText" Grid.Row="3" Grid.Column="1" Text="0" FontWeight="SemiBold" VerticalAlignment="Center" />
+
+                            <TextBlock Grid.Row="3" Grid.Column="2" Text="光影" Foreground="Gray" FontSize="12" VerticalAlignment="Center" />
+                            <TextBlock x:Name="InstShadersText" Grid.Row="3" Grid.Column="3" Text="0" FontWeight="SemiBold" VerticalAlignment="Center" />
+
+                            <TextBlock Grid.Row="4" Grid.Column="0" Text="路径" Foreground="Gray" FontSize="12" VerticalAlignment="Top" Margin="0,2,0,0" />
+                            <TextBlock x:Name="InstPathText" Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="3" Text="-"
+                                       FontSize="12" FontFamily="Consolas" TextWrapping="Wrap" IsTextSelectionEnabled="True"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
+                        </Grid>
+                    </Border>
+
+                    <!-- 快捷打开：一堆能直接跳文件夹的按钮 -->
+                    <TextBlock Text="快捷打开" FontSize="14" FontWeight="SemiBold" Foreground="#0078D4" Margin="0,6,0,0" />
+
+                    <Grid ColumnSpacing="10" RowSpacing="10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <Button Grid.Row="0" Grid.Column="0" Content=".minecraft 根目录" Tag="minecraft"
+                                Height="36" CornerRadius="6" HorizontalAlignment="Stretch" Click="OpenKnownFolder_Click" />
+                        <Button Grid.Row="0" Grid.Column="1" Content="versions" Tag="versions"
+                                Height="36" CornerRadius="6" HorizontalAlignment="Stretch" Click="OpenKnownFolder_Click" />
+                        <Button Grid.Row="0" Grid.Column="2" Content="当前实例目录" Tag="instance"
+                                Height="36" CornerRadius="6" HorizontalAlignment="Stretch" Click="OpenKnownFolder_Click" />
+
+                        <Button Grid.Row="1" Grid.Column="0" Content="mods" Tag="mods"
+                                Height="36" CornerRadius="6" HorizontalAlignment="Stretch" Click="OpenKnownFolder_Click" />
+                        <Button Grid.Row="1" Grid.Column="1" Content="saves（存档）" Tag="saves"
+                                Height="36" CornerRadius="6" HorizontalAlignment="Stretch" Click="OpenKnownFolder_Click" />
+                        <Button Grid.Row="1" Grid.Column="2" Content="resourcepacks" Tag="resourcepacks"
+                                Height="36" CornerRadius="6" HorizontalAlignment="Stretch" Click="OpenKnownFolder_Click" />
+
+                        <Button Grid.Row="2" Grid.Column="0" Content="logs（日志）" Tag="logs"
+                                Height="36" CornerRadius="6" HorizontalAlignment="Stretch" Click="OpenKnownFolder_Click" />
+                        <Button Grid.Row="2" Grid.Column="1" Content="游戏 config" Tag="config"
+                                Height="36" CornerRadius="6" HorizontalAlignment="Stretch" Click="OpenKnownFolder_Click" />
+                        <Button Grid.Row="2" Grid.Column="2" Content="WML 配置目录" Tag="wmlconfig"
+                                Height="36" CornerRadius="6" HorizontalAlignment="Stretch" Click="OpenKnownFolder_Click" />
+                    </Grid>
+
+                    <TextBlock Text="想换加载器？去左侧边栏的「实例管理」。"
+                               FontSize="12" Foreground="Gray" Margin="0,6,0,0" />
+                </StackPanel>
+            </ScrollViewer>
         </Grid>
     </Grid>
 </Page>

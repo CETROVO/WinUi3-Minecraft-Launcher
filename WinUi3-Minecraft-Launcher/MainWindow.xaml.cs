@@ -1039,6 +1039,13 @@ namespace WinUi3_Minecraft_Launcher
             ContentFrame.Navigate(typeof(Page3));
         }
 
+        /// <summary>左侧「实例管理」：换加载器专用页。</summary>
+        private void InstanceManagerButton_Click(object sender, RoutedEventArgs e)
+        {
+            ContentFrame.Navigate(typeof(Page11));
+            UpdateNavSelection(null);
+        }
+
         private async Task ShowMessageAsync(string title, string message)
         {
             var dialog = new ContentDialog { Title = title, Content = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap }, CloseButtonText = "确定", XamlRoot = (this.Content as FrameworkElement)?.XamlRoot };
@@ -1274,7 +1281,7 @@ namespace WinUi3_Minecraft_Launcher
         private const string EulaText =
             """
             WML (WinUI3 Minecraft Launcher) 最终用户许可协议 (EULA)
-            最后更新日期：2026年10月25日
+            最后更新日期：2026年11月28日
             感谢您选择WML启动器！在开始探索方块世界之前，请您（以下简称“用户”）仔细阅读并充分理解本协议的全部内容。
             您下载、安装、运行或使用本软件，即视为您已阅读、理解并同意接受本协议的所有条款。如果您不同意本协议的任何内容，请立即停止使用并删除本软件。
             1. 开源协议与授权

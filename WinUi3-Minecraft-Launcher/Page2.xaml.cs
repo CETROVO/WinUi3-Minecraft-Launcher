@@ -36,6 +36,7 @@ namespace WinUi3_Minecraft_Launcher
         private bool _isDataLoaded = false;
         private bool _isJavaListLoaded = false;
         private string _resourceType = "mod";
+        private bool _resourceWorldgen = false;
         private List<MrProject> _resourceHits = new();
         private int _resourceOffset = 0;
         private int _resourceTotal = 0;
@@ -65,7 +66,7 @@ namespace WinUi3_Minecraft_Launcher
             {
                 if (!_isDataLoaded)
                 {
-                    DownloadCategoryList.ItemsSource = new List<string> { "游戏", "Java", "模组", "资源包", "整合包", "光影包" };
+                    DownloadCategoryList.ItemsSource = new List<string> { "游戏", "Java", "模组", "整合包", "数据包", "资源包", "光影包", "世界" };
                     await LoadVersionsAsync();
                 }
 
@@ -78,7 +79,7 @@ namespace WinUi3_Minecraft_Launcher
         {
             if (!_isDataLoaded && (DownloadCategoryList.ItemsSource == null))
             {
-                DownloadCategoryList.ItemsSource = new List<string> { "游戏", "Java", "模组", "资源包", "整合包", "光影包" };
+                DownloadCategoryList.ItemsSource = new List<string> { "游戏", "Java", "模组", "整合包", "数据包", "资源包", "光影包", "世界" };
                 DownloadCategoryList.SelectedIndex = 0;
 
                 await LoadVersionsAsync();
@@ -102,15 +103,6 @@ namespace WinUi3_Minecraft_Launcher
             if (category == "游戏")
             {
                 GamePanel.Visibility = Visibility.Visible;
-
-                // 注册表把「MC 游戏下载」关掉时，只锁游戏面板；Java / 资源照旧能用
-                if (FeatureFlags.DisableDownload)
-                {
-                    GameBanWarningText.Text = "为遵守相关法律法规，WML 暂时不再提供 Minecraft 下载功能。";
-                    GameBanWarning.Visibility = Visibility.Visible;
-                    GameDownloadContent.IsEnabled = false;
-                    GameDownloadContent.Opacity = 0.5;
-                }
             }
             else if (category == "Java")
             {
@@ -127,32 +119,20 @@ namespace WinUi3_Minecraft_Launcher
                 _resourceType = category switch
                 {
                     "模组" => "mod",
-                    "资源包" => "resourcepack",
                     "整合包" => "modpack",
+                    "数据包" => "datapack",
+                    "资源包" => "resourcepack",
                     "光影包" => "shader",
+                    "世界" => "datapack",
                     _ => "mod"
                 };
+
+                // 「世界」是数据包里的 worldgen 分支（Modrinth 没有独立的 world 类型）
+                _resourceWorldgen = category == "世界";
 
                 // 资源包、光影包没有加载器概念
                 var hasLoader = _resourceType == "mod" || _resourceType == "modpack";
                 FilterLoaderCombo.Visibility = hasLoader ? Visibility.Visible : Visibility.Collapsed;
-
-                // 🚨 整合包拦截：只看注册表开关（HKLM\SOFTWARE\WML 的 DisableModrinthPack）
-                if (_resourceType == "modpack" && FeatureFlags.DisableModrinthPack)
-                {
-                    ResourceBanWarningText.Text = "为遵守相关法律法规，WML 暂时不再提供整合包下载功能。";
-                    ResourceBanWarning.Visibility = Visibility.Visible;
-
-                    SearchResourceBox.IsEnabled = false;
-                    SearchResourceButton.IsEnabled = false;
-                    ResourceList.ItemsSource = null;
-                    ResourceList.Visibility = Visibility.Collapsed;
-                    ResourceLoadingPanel.Visibility = Visibility.Collapsed;
-                    ResourceEmptyPanel.Visibility = Visibility.Collapsed;
-                    ResourceMoreButton.Visibility = Visibility.Collapsed;
-                    ResourceCountText.Text = "";
-                    return;
-                }
 
                 SearchResourceBox.IsEnabled = true;
                 SearchResourceButton.IsEnabled = true;
@@ -190,7 +170,12 @@ namespace WinUi3_Minecraft_Launcher
                 FilterSortCombo.Items.Add("相关度");
                 FilterSortCombo.Items.Add("下载量");
                 FilterSortCombo.Items.Add("最新");
-                FilterSortCombo.SelectedIndex = 0;
+
+                // 恢复上次用过的筛选，省得每次进来都重选一遍
+                var cfg = ConfigService.Load();
+                SelectFilterItem(FilterVersionCombo, cfg.ResourceFilterVersion);
+                SelectFilterItem(FilterLoaderCombo, cfg.ResourceFilterLoader);
+                FilterSortCombo.SelectedIndex = Math.Clamp(cfg.ResourceFilterSort, 0, 2);
             }
             finally
             {
@@ -229,7 +214,7 @@ namespace WinUi3_Minecraft_Launcher
 
                 var (hits, total) = await ModrinthService.SearchAsync(
                     _resourceType, _resourceQuery, gameVersion, loader,
-                    _resourceOffset, 20, GetSortIndex());
+                    _resourceOffset, 20, GetSortIndex(), worldgenOnly: _resourceWorldgen);
 
                 _resourceTotal = total;
                 if (reset) _resourceHits = hits;
@@ -289,8 +274,42 @@ namespace WinUi3_Minecraft_Launcher
         private async void ResourceFilter_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (_fillGuard) return;
+
+            SaveResourceFilters();
+
             if (ResourcePanel.Visibility != Visibility.Visible) return;
             await LoadResourceListAsync(true);
+        }
+
+        /// <summary>下拉里找得到就选中，找不到回到第一项（版本清单可能还没拉全）。</summary>
+        private static void SelectFilterItem(ComboBox combo, string? value)
+        {
+            if (!string.IsNullOrEmpty(value))
+            {
+                for (int i = 0; i < combo.Items.Count; i++)
+                {
+                    if (string.Equals(combo.Items[i] as string, value, StringComparison.Ordinal))
+                    {
+                        combo.SelectedIndex = i;
+                        return;
+                    }
+                }
+            }
+
+            if (combo.Items.Count > 0) combo.SelectedIndex = 0;
+        }
+
+        private void SaveResourceFilters()
+        {
+            try
+            {
+                var cfg = ConfigService.Load();
+                cfg.ResourceFilterVersion = FilterVersionCombo.SelectedItem as string ?? "全部版本";
+                cfg.ResourceFilterLoader = FilterLoaderCombo.SelectedItem as string ?? "全部";
+                cfg.ResourceFilterSort = FilterSortCombo.SelectedIndex < 0 ? 0 : FilterSortCombo.SelectedIndex;
+                ConfigService.Save(cfg);
+            }
+            catch { }
         }
 
         private async void ResourceMore_Click(object sender, RoutedEventArgs e)
@@ -302,10 +321,12 @@ namespace WinUi3_Minecraft_Launcher
         {
             if (e.ClickedItem is not MrProject project) return;
 
+            // 类型以左侧分类为准：数据包项目的 project_type 往往也标成 mod，不能被它带偏
             Frame?.Navigate(typeof(Page9), new ResourceNavArgs
             {
                 ProjectId = project.ProjectId,
-                ProjectType = string.IsNullOrEmpty(project.ProjectType) ? _resourceType : project.ProjectType,
+                ProjectType = _resourceType,
+                WorldgenOnly = _resourceWorldgen,
                 Title = project.Title
             });
         }
@@ -559,7 +580,6 @@ namespace WinUi3_Minecraft_Launcher
 
         private void LatestVersion_Click(object sender, RoutedEventArgs e)
         {
-            if (FeatureFlags.DisableDownload) return;
             if (sender is not Button btn) return;
 
             var id = (btn.Tag as string) == "snapshot" ? _latestSnapshotId : _latestReleaseId;
@@ -678,8 +698,6 @@ namespace WinUi3_Minecraft_Launcher
 
         private async void VersionListView_ItemClick(object sender, ItemClickEventArgs e)
         {
-            if (FeatureFlags.DisableDownload) return;   // 注册表把 MC 本体下载关掉了
-
             if (e.ClickedItem is RemoteVersion selectedVersion)
                 this.Frame.Navigate(typeof(Page5), selectedVersion.Id);
         }

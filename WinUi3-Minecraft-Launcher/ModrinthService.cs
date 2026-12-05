@@ -109,6 +109,9 @@ namespace WinUi3_Minecraft_Launcher
         public string ProjectId { get; set; } = "";
         public string ProjectType { get; set; } = "mod";
         public string Title { get; set; } = "";
+
+        /// <summary>「世界」分类：数据包 + worldgen 标签。</summary>
+        public bool WorldgenOnly { get; set; }
     }
 
     /// <summary>一个待下载的文件。</summary>
@@ -153,9 +156,13 @@ namespace WinUi3_Minecraft_Launcher
         /// </summary>
         public static async Task<(List<MrProject> hits, int total)> SearchAsync(
             string projectType, string query, string? gameVersion, string? loader,
-            int offset, int limit, string sortBy, CancellationToken ct = default)
+            int offset, int limit, string sortBy, bool worldgenOnly = false, CancellationToken ct = default)
         {
             var facets = new List<List<string>> { new() { $"project_type:{projectType}" } };
+
+            // Modrinth 没有独立的 world 类型，所以「世界」= 数据包 + worldgen 标签
+            if (worldgenOnly)
+                facets.Add(new List<string> { "categories:worldgen" });
 
             if (!string.IsNullOrWhiteSpace(loader) && loader != "全部")
             {
@@ -344,6 +351,7 @@ namespace WinUi3_Minecraft_Launcher
             "mod" => Path.Combine(instanceDir, "mods"),
             "resourcepack" => Path.Combine(instanceDir, "resourcepacks"),
             "shader" => Path.Combine(instanceDir, "shaderpacks"),
+            "datapack" => Path.Combine(instanceDir, "datapacks"),
             _ => instanceDir
         };
 

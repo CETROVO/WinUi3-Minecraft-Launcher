@@ -90,6 +90,9 @@ namespace WinUi3_Minecraft_Launcher
                 // Wiki 正文单独拉，失败不影响上面两张卡
                 await FillUpdateAsync(feed.Release?.VersionId ?? feed.Snapshot?.VersionId);
 
+                // 往期更新（最近几个正式版，逐条取 Wiki 摘要）
+                await FillHistoryAsync();
+
                 LoadingPanel.Visibility = Visibility.Collapsed;
 
                 if (!feed.HasAny)
@@ -214,6 +217,92 @@ namespace WinUi3_Minecraft_Launcher
             if (id.Contains("snapshot")) return "快照版";
             if (id.Contains("april")) return "愚人节版";
             return "预览版";
+        }
+
+        private async Task FillHistoryAsync()
+        {
+            HistoryPanel.Children.Clear();
+            HistoryCard.Visibility = Visibility.Collapsed;
+
+            try
+            {
+                var latest = await MojangVersionService.GetLatestAsync();
+                if (latest == null || latest.RecentReleases.Count <= 1) return;
+
+                var past = latest.RecentReleases.Skip(1).Take(4).ToList();
+                if (past.Count == 0) return;
+
+                HistoryCard.Visibility = Visibility.Visible;
+
+                foreach (var entry in past)
+                {
+                    var wiki = await WikiVersionService.GetAsync(entry.Id);
+                    var summary = wiki.Highlights.FirstOrDefault() ?? "查看该版本的完整更新内容";
+
+                    HistoryPanel.Children.Add(BuildHistoryRow(entry.Id, summary, wiki.Url));
+                }
+            }
+            catch
+            {
+                HistoryCard.Visibility = Visibility.Collapsed;
+            }
+        }
+
+        private UIElement BuildHistoryRow(string versionId, string summary, string url)
+        {
+            var grid = new Grid { ColumnSpacing = 12, Padding = new Thickness(8, 7, 8, 7) };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var ver = new TextBlock
+            {
+                Text = versionId,
+                FontSize = 13,
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center,
+                MinWidth = 72,
+                Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.ColorHelper.FromArgb(255, 0xE8, 0xE8, 0xE8))
+            };
+
+            var desc = new TextBlock
+            {
+                Text = summary,
+                FontSize = 12,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                TextWrapping = TextWrapping.NoWrap,
+                VerticalAlignment = VerticalAlignment.Center,
+                Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.ColorHelper.FromArgb(255, 0x9A, 0x9A, 0x9A))
+            };
+
+            var arrow = new FontIcon
+            {
+                Glyph = "\uE76C",
+                FontSize = 10,
+                VerticalAlignment = VerticalAlignment.Center,
+                Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.ColorHelper.FromArgb(255, 0x80, 0x80, 0x80))
+            };
+
+            Grid.SetColumn(ver, 0);
+            Grid.SetColumn(desc, 1);
+            Grid.SetColumn(arrow, 2);
+            grid.Children.Add(ver);
+            grid.Children.Add(desc);
+            grid.Children.Add(arrow);
+
+            var button = new Button
+            {
+                Content = grid,
+                Tag = url,
+                Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent),
+                BorderThickness = new Thickness(0),
+                Padding = new Thickness(0),
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch
+            };
+            button.Click += (s, e) => OpenUrl((s as Button)?.Tag as string);
+
+            return button;
         }
 
         private async Task FillUpdateAsync(string? versionId)

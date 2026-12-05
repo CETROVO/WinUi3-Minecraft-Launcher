@@ -115,6 +115,16 @@
 
             <!-- 底部操作区 -->
             <StackPanel Grid.Row="2" Spacing="15">
+                <!-- 实例管理：换加载器、看实例构成 -->
+                <Button Click="InstanceManagerButton_Click" Background="Transparent" BorderThickness="1"
+                        BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" CornerRadius="6"
+                        HorizontalAlignment="Stretch" Height="38" Padding="12,0">
+                    <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
+                        <FontIcon Glyph="&#xE7B8;" FontSize="14" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                        <TextBlock Text="实例管理" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+
                 <!-- 当前版本卡片：纯展示，不跳转 -->
                 <Border Background="{ThemeResource ControlFillColorDefaultBrush}" CornerRadius="8" Padding="12,10"
                         HorizontalAlignment="Stretch">
