@@ -389,6 +389,7 @@ namespace WinUi3_Minecraft_Launcher
             FileNameFormatComboBox.SelectedIndex = _config.FileNameFormat;
             ModManageStyleComboBox.SelectedIndex = _config.ModManageStyle;
             // --- 个性化面板 ---
+            AppThemeComboBox.SelectedIndex = Math.Clamp(_config.AppTheme, 0, 2);
             ThemeColorComboBox.Items.Clear();
             foreach (var name in MainWindow.ThemeColorNames) ThemeColorComboBox.Items.Add(name);
             ThemeColorComboBox.SelectedIndex = Math.Clamp(_config.ThemeColorIndex, 0, MainWindow.ThemeColorNames.Length - 1);
@@ -838,6 +839,15 @@ namespace WinUi3_Minecraft_Launcher
         // ================= 个性化 =================
         private static string BackgroundDir => AppPaths.ConfigDir;
         private static string BackgroundPath => AppPaths.BackgroundPath;
+
+        private void AppThemeComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!_isLoaded || AppThemeComboBox.SelectedIndex < 0) return;
+
+            _config.AppTheme = Math.Clamp(AppThemeComboBox.SelectedIndex, 0, 2);
+            SaveConfig();
+            (App.MainWindow as MainWindow)?.ApplyAppTheme();
+        }
 
         private void ThemeColorComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {

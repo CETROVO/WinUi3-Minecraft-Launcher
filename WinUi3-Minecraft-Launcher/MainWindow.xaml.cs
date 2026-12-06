@@ -34,6 +34,7 @@ namespace WinUi3_Minecraft_Launcher
         private AppWindow? _appWindow;
         private Color _accentColor = Color.FromArgb(255, 0, 120, 212);
         private bool _isClosed = false;
+        private UISettings? _uiSettings;                 // 深色/浅色跟随系统用，必须留引用，否则事件会被回收
         private CancellationTokenSource? _launchCts;
         private static readonly HttpClient Http = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
 
@@ -101,7 +102,13 @@ namespace WinUi3_Minecraft_Launcher
             }
 
             if (this.Content is FrameworkElement rootElement)
+            {
                 rootElement.ActualThemeChanged += (s, e) => UpdateTitleBarTheme();
+
+                // 12/8 生日彩蛋：等根容器第一次布局完再铺，彩带才知道窗口多大
+                if (rootElement is Panel rootPanel)
+                    rootPanel.Loaded += (s, e) => BirthdayEasterEgg.TryShow(rootPanel);
+            }
 
             this.Activated += (s, e) => UpdateTitleBarTheme();
 
@@ -142,7 +149,10 @@ namespace WinUi3_Minecraft_Launcher
             };
 
             LoadConfigIntoState();
+            LogService.Info($"配置载入：Java={LauncherState.JavaPath ?? "(自动检测)"} · 内存={LauncherState.MaxRamMb}MB · 当前版本={LauncherState.CurrentVersionName ?? "(未选)"} · 目录={LauncherState.CurrentMinecraftPath ?? "(未选)"}");
             UpdateVersionDisplay();
+            ApplyAppTheme();
+            HookSystemThemeWatcher();
             ApplyPersonalization();
             ApplyFeatureGates();
 
@@ -1082,6 +1092,132 @@ namespace WinUi3_Minecraft_Launcher
         }
 
         /// <summary>
+        /// 深浅色：0=跟随系统（ElementTheme.Default），1=浅色，2=深色。
+        /// 只改根容器的 RequestedTheme，所有页面跟着统一切换，不用逐个页面改。
+        /// </summary>
+        public void ApplyAppTheme()
+        {
+            if (_isClosed) return;
+
+            int mode = 0;
+            try { mode = ConfigService.Load().AppTheme; } catch { }
+
+            var theme = mode switch
+            {
+                1 => ElementTheme.Light,
+                2 => ElementTheme.Dark,
+                _ => ElementTheme.Default
+            };
+
+            // 实际是不是浅色：固定档听设置，跟随系统档听系统
+            var isLight = mode == 1
+                          || (mode == 0 && Application.Current.RequestedTheme == ApplicationTheme.Light);
+
+            if (this.Content is FrameworkElement root)
+            {
+                root.RequestedTheme = theme;
+
+                // Acrylic 材质只跟系统主题走，XAML 切浅色它不会跟着变浅，
+                // 结果就是「文字变黑、底还是深灰」。所以固定浅/深时自己铺一层不透明底色，
+                // 跟随系统时再交还给 Acrylic。
+                if (root is Panel panel)
+                {
+                    panel.Background = mode switch
+                    {
+                        1 => new SolidColorBrush(Color.FromArgb(255, 0xF3, 0xF3, 0xF3)),
+                        2 => new SolidColorBrush(Color.FromArgb(255, 0x20, 0x20, 0x20)),
+                        _ => null
+                    };
+                }
+            }
+
+            UpdateTitleBarSurface(isLight, _accentColor);
+
+            // 深浅切换后把导航胶囊刷一遍：未选中项靠 ThemeResource 自己变，
+            // 但「跟随系统」时强调色也会变，选中胶囊得重新取一次颜色
+            UpdateNavSelection(CurrentPageTag());
+
+            UpdateTitleBarTheme();
+        }
+
+        /// <summary>
+        /// 跟随系统时，Windows 切主题不会通知 XAML，得自己听 UISettings.ColorValuesChanged。
+        /// 这个回调在非 UI 线程，必须 DispatcherQueue 转回来再改 UI。
+        /// </summary>
+        private void HookSystemThemeWatcher()
+        {
+            try
+            {
+                _uiSettings = new UISettings();
+                _uiSettings.ColorValuesChanged += (s, e) =>
+                {
+                    DispatcherQueue.TryEnqueue(() =>
+                    {
+                        try
+                        {
+                            // 用户固定成浅色/深色时，系统变了也不理
+                            if (ConfigService.Load().AppTheme != 0) return;
+                            ApplyAppTheme();
+                        }
+                        catch { }
+                    });
+                };
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"监听系统主题失败: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// 标题栏整行铺一个「底色 + 强调色」混合出来的实色。
+        /// 为什么不只靠下面那个半透明 TintRect：标题栏左侧有一块会被系统层染成深色，
+        /// 浅色模式下就会露出一条黑边，直接给 AppTitleBar 上不透明底最省事。
+        /// </summary>
+        private void UpdateTitleBarSurface(bool isLight, Color accent)
+        {
+            if (_isClosed || AppTitleBar == null) return;
+
+            try
+            {
+                var baseColor = isLight
+                    ? Color.FromArgb(255, 0xF3, 0xF3, 0xF3)
+                    : Color.FromArgb(255, 0x1A, 0x22, 0x30);
+
+                // 0.18 的比例：浅色下是淡蓝，深色下是深蓝，和原来的 0x33 半透明叠加观感接近
+                var surface = Blend(baseColor, accent, 0.18);
+
+                // 底板负责颜色：它是 Row0 全宽（含右侧三件套那 140px），实色才能让
+                // 系统按钮区和标题栏颜色连成一片。
+                if (TitleBarTintRect != null)
+                {
+                    TitleBarTintRect.Fill = new SolidColorBrush(surface);
+                    TitleBarTintRect.Opacity = 1;
+                }
+
+                // AppTitleBar 保持透明，避免和底板叠出第二种颜色
+                AppTitleBar.Background = new SolidColorBrush(Colors.Transparent);
+            }
+            catch { }
+        }
+
+        private string CurrentPageTag()
+        {
+            var type = ContentFrame?.CurrentSourcePageType;
+
+            if (type == typeof(Page2)) return "Page2";
+            if (type == typeof(Page3)) return "Page3";
+            if (type == typeof(Page6)) return "Page6";
+            return "Page1";
+        }
+
+        private static Color Blend(Color a, Color b, double ratio)
+        {
+            byte Mix(byte x, byte y) => (byte)Math.Clamp(x + (y - x) * ratio, 0, 255);
+            return Color.FromArgb(255, Mix(a.R, b.R), Mix(a.G, b.G), Mix(a.B, b.B));
+        }
+
+        /// <summary>
         /// 把个性化设置应用到窗口：标题栏整体着色，页面区域只叠一层很淡的同色。
         /// </summary>
         public void ApplyPersonalization()
@@ -1093,15 +1229,21 @@ namespace WinUi3_Minecraft_Launcher
 
             _accentColor = accent;
 
-            // 标题栏：整行铺半透明强调色（TitleBarTintRect 覆盖到右侧三件套下面）
-            if (TitleBarTintRect != null)
-                TitleBarTintRect.Fill = new SolidColorBrush(Color.FromArgb(0x33, accent.R, accent.G, accent.B));
+            // 标题栏颜色统一交给 UpdateTitleBarSurface，这里不再单独铺半透明层
             AppTitleBar.Background = new SolidColorBrush(Colors.Transparent);
             // 页面区域：约 7% 的同色，只在背景上"稍微有一点"
             if (ContentTintRect != null)
                 ContentTintRect.Fill = new SolidColorBrush(Color.FromArgb(0x12, accent.R, accent.G, accent.B));
 
             ApplyBackgroundImage(cfg.BackgroundImagePath, cfg.BackgroundImageOpacity);
+
+            var isLight = cfg.AppTheme == 1
+                          || (cfg.AppTheme == 0 && Application.Current.RequestedTheme == ApplicationTheme.Light);
+            UpdateTitleBarSurface(isLight, accent);
+
+            // 强调色变了，导航胶囊跟着换色（未选中项靠 ThemeResource 自己变）
+            UpdateNavSelection(CurrentPageTag());
+
             UpdateTitleBarTheme();
         }
 
@@ -1333,7 +1475,7 @@ namespace WinUi3_Minecraft_Launcher
         }
 
         /// <summary>
-        /// 顶部导航的选中态：白底胶囊 + 强调色字，其余透明 + 次要色。
+        /// 顶部导航的选中态：强调色胶囊 + 反差字色，其余透明 + 跟随主题的文字色。
         /// tag 传 "Page1"~"Page6"，不认识的就不高亮。
         /// </summary>
         private void UpdateNavSelection(string? tag)
@@ -1349,7 +1491,9 @@ namespace WinUi3_Minecraft_Launcher
                 };
 
                 var accent = GetThemeColor(ConfigService.Load().ThemeColorIndex);
-                var normal = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
+
+                // 胶囊铺主题色，字色按背景亮度选：黄/青这类亮色上用黑字，其余用白字
+                var onAccent = new SolidColorBrush(IsLightColor(accent) ? Colors.Black : Colors.White);
 
                 foreach (var (btn, t) in items)
                 {
@@ -1357,34 +1501,68 @@ namespace WinUi3_Minecraft_Launcher
 
                     var on = string.Equals(t, tag, StringComparison.OrdinalIgnoreCase);
 
-                    btn.Background = on
-                        ? new SolidColorBrush(Microsoft.UI.Colors.White)
-                        : new SolidColorBrush(Microsoft.UI.Colors.Transparent);
-
-                    var brush = on ? new SolidColorBrush(accent) : normal;
-                    btn.Foreground = brush;
-
-                    // TextBlock / FontIcon 不会自动继承 Button 的前景色，得挨个刷一遍，
-                    // 否则白底胶囊上会是一片白字，等于空的。
-                    if (btn.Content is Panel panel)
+                    if (on)
                     {
-                        foreach (var child in panel.Children)
-                        {
-                            switch (child)
-                            {
-                                case TextBlock tb:
-                                    tb.Foreground = brush;
-                                    break;
-                                case FontIcon fi:
-                                    fi.Foreground = brush;
-                                    break;
-                            }
-                        }
+                        btn.Background = new SolidColorBrush(accent);
+                        btn.Foreground = onAccent;
+                        ApplyNavChildForeground(btn, onAccent);
+                    }
+                    else
+                    {
+                        // 关键：不要从 Application.Current.Resources 里取画笔。
+                        // 那是按「应用主题」解析的，浅色/深色切换后拿到的还是系统那套颜色，
+                        // 结果就是浅色底上挂着白字。ClearValue 交还给样式里的 ThemeResource，
+                        // 它会跟着元素自身的 RequestedTheme 走。
+                        btn.ClearValue(Control.BackgroundProperty);
+                        btn.ClearValue(Control.ForegroundProperty);
+                        ClearNavChildForeground(btn);
                     }
                 }
             }
             catch { }
         }
+
+        /// <summary>Button 的 Foreground 不会自动传给 Content 里的 TextBlock/FontIcon，得手动刷。</summary>
+        private static void ApplyNavChildForeground(Button btn, Brush brush)
+        {
+            if (btn.Content is not Panel panel) return;
+
+            foreach (var child in panel.Children)
+            {
+                switch (child)
+                {
+                    case TextBlock tb:
+                        tb.Foreground = brush;
+                        break;
+                    case FontIcon fi:
+                        fi.Foreground = brush;
+                        break;
+                }
+            }
+        }
+
+        /// <summary>还原成「继承父级 / 跟随主题」，别把主题色钉死在控件上。</summary>
+        private static void ClearNavChildForeground(Button btn)
+        {
+            if (btn.Content is not Panel panel) return;
+
+            foreach (var child in panel.Children)
+            {
+                switch (child)
+                {
+                    case TextBlock tb:
+                        tb.ClearValue(TextBlock.ForegroundProperty);
+                        break;
+                    case FontIcon fi:
+                        fi.ClearValue(IconElement.ForegroundProperty);
+                        break;
+                }
+            }
+        }
+
+        /// <summary>粗略判断亮色（人眼权重），决定压在强调色上是黑字还是白字。</summary>
+        private static bool IsLightColor(Color c)
+            => (0.299 * c.R + 0.587 * c.G + 0.114 * c.B) > 160;
 
         /// <summary>页面自己跳转（比如「管理版本」按钮进 Page1）时，也跟着亮对应的导航项。</summary>
         private void ContentFrame_Navigated(object sender, NavigationEventArgs e)

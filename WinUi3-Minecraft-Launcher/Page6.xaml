@@ -8,7 +8,7 @@
     mc:Ignorable="d"
     Background="Transparent">
 
-    <Grid>
+    <Grid x:Name="RootGrid">
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="Auto" />
             <ColumnDefinition Width="*" />
@@ -240,8 +240,43 @@
                     </StackPanel>
                 </Expander>
 
+                <Expander HorizontalAlignment="Stretch" IsExpanded="True" Background="#10FFFFFF">
+                    <Expander.Header>
+                        <TextBlock Text="日志维护" FontSize="16" FontWeight="SemiBold" Margin="0,10,0,10"
+                                   Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
+                    </Expander.Header>
+                    <StackPanel Spacing="10" Margin="0,0,0,12">
+                        <TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                   Text="「清理游戏日志」只删 .minecraft 和所有版本目录下的 logs、crash-reports，不碰 saves、mods、config；启动器自己的日志（系统盘\WML\Logs）也不在这里删，留着排障用。"/>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button Content="清理游戏日志" Click="CleanGameLogs_Click" Padding="14,8" CornerRadius="6"/>
+                            <Button Content="打开启动器日志" Click="OpenLauncherLogs_Click" Padding="14,8" CornerRadius="6"/>
+                        </StackPanel>
+                        <TextBlock x:Name="CleanLogsResultText" FontSize="12" TextWrapping="Wrap" Visibility="Collapsed"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                    </StackPanel>
+                </Expander>
+
+                <Expander HorizontalAlignment="Stretch" IsExpanded="True" Background="#10FFFFFF">
+                    <Expander.Header>
+                        <TextBlock Text="危险区域" FontSize="16" FontWeight="SemiBold" Margin="0,10,0,10"
+                                   Foreground="#E81123"/>
+                    </Expander.Header>
+                    <StackPanel Spacing="10" Margin="0,0,0,12">
+                        <TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                   Text="下面这个按钮没有任何功能，只有后果。"/>
+                        <Button x:Name="DontClickButton" Content="千万别点" Click="DontClick_Click"
+                                HorizontalAlignment="Left" Padding="22,9" CornerRadius="6"
+                                Background="#C42B1C" Foreground="White" BorderThickness="0" FontWeight="SemiBold"/>
+                    </StackPanel>
+                </Expander>
+
             </StackPanel>
         </ScrollViewer>
+
+        <!-- 「千万别点」用的一次性黑屏层，平时全透明且不吃点击 -->
+        <Border x:Name="DontClickBlackout" Grid.ColumnSpan="2" Background="Black" Opacity="0"
+                IsHitTestVisible="False"/>
 
     </Grid>
 </Page>

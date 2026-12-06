@@ -695,8 +695,22 @@ namespace WinUi3_Minecraft_Launcher
                 };
                 launcher.ByteProgressChanged += (s, e) => { if (e.TotalBytes > 0) UpdateDownloadUI(null, null, (double)e.ProgressedBytes / e.TotalBytes * 60); };
 
-                UpdateDownloadUI("正在下载原版核心...", "", 5);
-                await InstallAsyncCompat(launcher, _mcVersion);
+                if (_selectedLoaderName == "原版")
+                {
+                    // 用户要的就是原版本身：完整安装，和以前一样
+                    UpdateDownloadUI("正在下载原版核心...", "", 5);
+                    await InstallAsyncCompat(launcher, _mcVersion);
+                }
+                else
+                {
+                    // 装加载器：只准备原版 JSON（安装器要读 jar 的再下 client.jar），
+                    // 不再先完整装一份原版实例；库和资源由 CmlLib 顺着 inheritsFrom 补齐
+                    UpdateDownloadUI("正在准备原版核心...", "", 5);
+                    await VanillaCoreService.EnsureCoreAsync(
+                        mcDir, _mcVersion, LoaderNeedsVanillaJar(_selectedLoaderName),
+                        new ActionProgress<string>(text => UpdateDownloadUI(null, text, -1)),
+                        DownloadCenter.Token);
+                }
                 DownloadCenter.ThrowIfCancelled();
 
                 if (_selectedLoaderName == "原版" && _mcVersion != targetName)
@@ -913,6 +927,14 @@ namespace WinUi3_Minecraft_Launcher
         }
 
         /// <summary>
+        /// 哪些加载器真的要本地有原版 client.jar：
+        /// Forge / NeoForge / OptiFine / LiteLoader 的安装器要读原版 jar 来 patch；
+        /// Fabric / Quilt 只写 JSON，靠 inheritsFrom 让 CmlLib 自己补齐。
+        /// </summary>
+        private static bool LoaderNeedsVanillaJar(string loaderName)
+            => loaderName is "Forge" or "NeoForge" or "OptiFine" or "LiteLoader";
+
+        /// <summary>
         /// CmlLib 4.0.6 的 InstallAsync 有些版本没有 CancellationToken 重载，这里反射试一下：
         /// 有就传 token（取消能立刻生效），没有就退回单参版本（取消退化成阶段间检查）。
         /// </summary>
@@ -1055,8 +1077,19 @@ namespace WinUi3_Minecraft_Launcher
                     if (e.TotalBytes > 0) UpdateDownloadUI(null, null, 10 + (double)e.ProgressedBytes / e.TotalBytes * 20);
                 };
 
-                UpdateDownloadUI("正在补全原版核心…", "", 10);
-                await InstallAsyncCompat(launcher, baseVersion);
+                if (_selectedLoaderName == "原版")
+                {
+                    UpdateDownloadUI("正在补全原版核心…", "", 10);
+                    await InstallAsyncCompat(launcher, baseVersion);
+                }
+                else
+                {
+                    UpdateDownloadUI("正在准备原版核心…", "", 10);
+                    await VanillaCoreService.EnsureCoreAsync(
+                        mcDir, baseVersion, LoaderNeedsVanillaJar(_selectedLoaderName),
+                        new ActionProgress<string>(text => UpdateDownloadUI(null, text, -1)),
+                        DownloadCenter.Token);
+                }
                 DownloadCenter.ThrowIfCancelled();
 
                 // 旧加载器的 JSON 先收走（备份里还有）

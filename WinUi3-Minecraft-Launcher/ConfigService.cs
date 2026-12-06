@@ -319,6 +319,7 @@ namespace WinUi3_Minecraft_Launcher
                         case "ExperimentalMsAuth": config.ExperimentalMsAuth = bool.Parse(val); break;
                         case "OfflineSkinPath": config.OfflineSkinPath = val; break;
                         case "OfflineSkinSlim": config.OfflineSkinSlim = bool.Parse(val); break;
+                        case "AppTheme": config.AppTheme = int.TryParse(val, out var appTheme) ? Math.Clamp(appTheme, 0, 2) : 0; break;
                         case "ThemeColorIndex": config.ThemeColorIndex = int.Parse(val); break;
                         case "BackgroundImagePath": config.BackgroundImagePath = val; break;
                         case "BackgroundImageOpacity": config.BackgroundImageOpacity = double.Parse(val); break;
@@ -416,6 +417,7 @@ namespace WinUi3_Minecraft_Launcher
                     $"ExperimentalMsAuth={config.ExperimentalMsAuth}",
                     $"OfflineSkinPath={config.OfflineSkinPath}",
                     $"OfflineSkinSlim={config.OfflineSkinSlim}",
+                    $"AppTheme={config.AppTheme}",
                     $"ThemeColorIndex={config.ThemeColorIndex}",
                     $"BackgroundImagePath={config.BackgroundImagePath}",
                     $"BackgroundImageOpacity={config.BackgroundImageOpacity}",

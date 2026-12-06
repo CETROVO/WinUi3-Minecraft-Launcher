@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -221,9 +221,27 @@ namespace WinUi3_Minecraft_Launcher
 
             var launcher = new MinecraftLauncher(new MinecraftPath(mcDir));
 
-            // 1. 原版
-            progress?.Report(new ModpackProgress { Status = $"正在安装 Minecraft {index.McVersion}…", Percent = 5 });
-            await InstallVersionCompat(launcher, index.McVersion, ct);
+            // 1. 原版核心
+            // 纯原版整合包：必须完整装原版本身。
+            // 带加载器的整合包：只准备版本 JSON（Forge/NeoForge 安装器额外要 client.jar），
+            // 不再先完整装一份原版 —— 库和资源由 CmlLib 顺着 inheritsFrom 补齐。
+            if (index.LoaderType == "vanilla")
+            {
+                progress?.Report(new ModpackProgress { Status = $"正在安装 Minecraft {index.McVersion}…", Percent = 5 });
+                await InstallVersionCompat(launcher, index.McVersion, ct);
+            }
+            else
+            {
+                progress?.Report(new ModpackProgress { Status = $"正在准备 Minecraft {index.McVersion} 核心…", Percent = 5 });
+
+                var needClientJar = index.LoaderType is "forge" or "neoforge";
+
+                await VanillaCoreService.EnsureCoreAsync(
+                    mcDir, index.McVersion, needClientJar,
+                    new ActionProgress<string>(text =>
+                        progress?.Report(new ModpackProgress { Status = text, Percent = 8 })),
+                    ct);
+            }
             ct.ThrowIfCancellationRequested();
 
             // 2. 加载器
