@@ -22,6 +22,8 @@ namespace WinUi3_Minecraft_Launcher
 
         private void Page6_Loaded(object sender, RoutedEventArgs e)
         {
+            RefreshBegButtonText();
+
             // 隐藏功能：只有 HKLM\SOFTWARE\WML 里 DisableNewMorePage = 1 才出现左侧导航 + 百宝箱
             bool showRail = FeatureFlags.DisableNewMorePage;
 
@@ -266,6 +268,118 @@ namespace WinUi3_Minecraft_Launcher
             int i = 0;
             while (size >= 1024 && i < units.Length - 1) { size /= 1024; i++; }
             return $"{size:0.#} {units[i]}";
+        }
+
+        // ================= 催更 =================
+
+        private const int BegTargetCount = 20;
+
+        /// <summary>只放播放器，不要评论区、不要弹幕，弹幕默认关。</summary>
+        private const string BegVideoUrl =
+            "https://player.bilibili.com/player.html?bvid=BV1eTkxzQEo7&autoplay=0&danmaku=0&high_quality=1&as_wide=1";
+
+        /// <summary>催更次数落盘，关掉启动器再开也记得你催了多少次。</summary>
+        private static string BegCountPath => Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WML", "beg-count.txt");
+
+        private static int LoadBegCount()
+        {
+            try { return int.TryParse(File.ReadAllText(BegCountPath), out var n) ? n : 0; }
+            catch { return 0; }
+        }
+
+        private static void SaveBegCount(int count)
+        {
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(BegCountPath)!);
+                File.WriteAllText(BegCountPath, count.ToString());
+            }
+            catch { }
+        }
+
+        private void RefreshBegButtonText()
+        {
+            var count = LoadBegCount();
+            BegForUpdateButton.Content = count > 0 ? $"催更（{count}/{BegTargetCount}）" : "催更";
+            ToolTipService.SetToolTip(BegForUpdateButton,
+                count > 0 ? $"已经催了 {count} 次，还差 {BegTargetCount - count} 次" : "点 20 次有惊喜");
+        }
+
+        private async void BegForUpdate_Click(object sender, RoutedEventArgs e)
+        {
+            var count = LoadBegCount() + 1;
+
+            if (count < BegTargetCount)
+            {
+                SaveBegCount(count);
+                RefreshBegButtonText();
+
+                var dialog = new ContentDialog
+                {
+                    Title = "收到了收到了",
+                    Content = new TextBlock
+                    {
+                        Text = "开发者在写了，真的。\n\n" +
+                               $"还差 {BegTargetCount - count} 次，会有惊喜。",
+                        TextWrapping = TextWrapping.Wrap
+                    },
+                    CloseButtonText = "好的",
+                    XamlRoot = this.XamlRoot
+                };
+
+                await dialog.ShowAsync();
+                LogService.Info($"催更：第 {count} 次");
+                return;
+            }
+
+            // 第 20 次：放视频
+            SaveBegCount(0);
+            RefreshBegButtonText();
+            LogService.Info("彩蛋：催更满 20 次，播放视频");
+
+            await ShowBegVideoAsync();
+        }
+
+        private async Task ShowBegVideoAsync()
+        {
+            try
+            {
+                BegOverlay.Visibility = Visibility.Visible;
+
+                await BegWebView.EnsureCoreWebView2Async();
+
+                // 只留画面：关掉右键菜单、状态栏、开发者工具
+                var settings = BegWebView.CoreWebView2.Settings;
+                settings.AreDefaultContextMenusEnabled = false;
+                settings.IsStatusBarEnabled = false;
+                settings.AreDevToolsEnabled = false;
+
+                BegWebView.Source = new Uri(BegVideoUrl);
+            }
+            catch (Exception ex)
+            {
+                BegOverlay.Visibility = Visibility.Collapsed;
+                LogService.Warn($"催更彩蛋视频加载失败：{ex.Message}");
+
+                await new ContentDialog
+                {
+                    Title = "叫你催更~~~",
+                    Content = new TextBlock
+                    {
+                        Text = "视频加载失败了，可能是网络或者 WebView2 没装好。\n\nBV1eTkxzQEo7",
+                        TextWrapping = TextWrapping.Wrap
+                    },
+                    CloseButtonText = "关闭",
+                    XamlRoot = this.XamlRoot
+                }.ShowAsync();
+            }
+        }
+
+        private void CloseBegOverlay_Click(object sender, RoutedEventArgs e)
+        {
+            try { BegWebView.CoreWebView2?.Navigate("about:blank"); } catch { }
+            BegOverlay.Visibility = Visibility.Collapsed;
         }
 
         // ================= 千万别点 =================

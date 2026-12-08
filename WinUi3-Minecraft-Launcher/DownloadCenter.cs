@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Net.NetworkInformation;
 using System.Threading;
 
@@ -25,14 +25,23 @@ namespace WinUi3_Minecraft_Launcher
         public static CancellationToken Token => _cts?.Token ?? CancellationToken.None;
 
         private static CancellationTokenSource? _cts;
+
+        /// <summary>任务代次。每次 Begin +1，旧任务晚到的完成/失败回调靠它丢弃。</summary>
+        private static int _session;
         private static Timer? _speedTimer;
         private static long _lastReceivedBytes = -1;
 
-        public static void Begin(string taskName)
+        /// <summary>
+        /// 开始一个新任务，返回本次任务的代次。
+        /// 🚨 一定要先 Cancel 旧的：旧任务还在等 429 冷却 / 重试，不打断它会继续占着连接和闸门。
+        /// </summary>
+        public static int Begin(string taskName)
         {
+            try { _cts?.Cancel(); } catch { }
             try { _cts?.Dispose(); } catch { }
 
             _cts = new CancellationTokenSource();
+            _session++;
             IsRunning = true;
             TaskName = string.IsNullOrWhiteSpace(taskName) ? "新实例" : taskName;
             Status = "正在准备…";
@@ -43,6 +52,13 @@ namespace WinUi3_Minecraft_Launcher
 
             StartSpeedTimer();
             Raise();
+            return _session;
+        }
+
+        /// <summary>这个代次还是当前任务吗？旧任务晚到的回调靠它判断该不该改界面。</summary>
+        public static bool IsCurrent(int session)
+        {
+            return session == _session;
         }
 
         public static void Report(string? status = null, string? fileInfo = null, double progress = -1)

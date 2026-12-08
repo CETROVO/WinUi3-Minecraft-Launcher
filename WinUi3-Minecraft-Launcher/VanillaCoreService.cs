@@ -1,6 +1,7 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.IO;
-using System.Net.Http;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -20,8 +21,6 @@ namespace WinUi3_Minecraft_Launcher
     /// </summary>
     public static class VanillaCoreService
     {
-        private static readonly HttpClient Http = new HttpClient { Timeout = TimeSpan.FromSeconds(120) };
-
         public static string GetVersionDir(string mcDir, string mcVersion)
             => Path.Combine(mcDir, "versions", mcVersion);
 
@@ -36,10 +35,55 @@ namespace WinUi3_Minecraft_Launcher
             try
             {
                 var path = GetVersionJsonPath(mcDir, mcVersion);
-                return File.Exists(path) && new FileInfo(path).Length > 0;
+
+                // 🚨 不能只看「文件存在且非空」：以前写坏的半截 JSON 会被当成"已就绪"，
+                // 后面 CmlLib 读它直接崩，用户还得手动删目录。这里至少要能解析出 id。
+                if (!File.Exists(path) || new FileInfo(path).Length < 2) return false;
+
+                using var stream = File.OpenRead(path);
+                using var doc = JsonDocument.Parse(stream);
+                return doc.RootElement.TryGetProperty("id", out _);
             }
             catch { return false; }
         }
+
+        /// <summary>
+        /// 把 versions\&lt;原版&gt;\&lt;原版&gt;.jar 硬链接到实例目录，骗过 CmlLib 的 CheckFile：
+        /// 它看到 &lt;实例&gt;.jar 已经存在，就不会再下一份 20MB。
+        /// 同一个卷上硬链接不占额外空间；失败（FAT32 / 网络盘）才退回复制。
+        /// </summary>
+        public static bool TryLinkClientJar(string mcDir, string mcVersion, string instanceName)
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(instanceName)) return false;
+                if (string.Equals(mcVersion, instanceName, StringComparison.OrdinalIgnoreCase)) return true;   // 本来就是同一个版本
+
+                var src = GetClientJarPath(mcDir, mcVersion);
+
+                // 只链接大小像样的 jar，别把下了一半的残file 链过去
+                if (!File.Exists(src) || new FileInfo(src).Length < 1024 * 1024) return false;
+
+                var dst = Path.Combine(GetVersionDir(mcDir, instanceName), instanceName + ".jar");
+                if (File.Exists(dst)) return true;
+
+                Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
+
+                if (CreateHardLink(dst, src, IntPtr.Zero)) return true;
+
+                // 硬链接失败（比如目标目录在另一个分区），退回复制
+                File.Copy(src, dst, false);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                LogService.Warn($"链接原版 jar 到 {instanceName} 失败：{ex.Message}");
+                return false;
+            }
+        }
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern bool CreateHardLink(string lpFileName, string lpExistingFileName, IntPtr lpSecurityAttributes);
 
         /// <summary>client.jar 正常都是 10MB 起步；太小的多半是下载中断留下的残file。</summary>
         public static bool HasClientJar(string mcDir, string mcVersion)
@@ -81,20 +125,91 @@ namespace WinUi3_Minecraft_Launcher
             }
         }
 
+        /// <summary>
+        /// 版本 JSON 只请求这一次，所以失败就重试 + 换源，别让用户对着「正在获取版本信息」发呆。
+        /// 请求统一交给 MultiThreadDownloader，那边的 host 闸门和 429 退避是全局共享的。
+        /// </summary>
+        /// <summary>
+        /// 版本 JSON：两个源**同时**去拉，谁先回来用谁的。
+        /// 🚨 以前是「bmclapi 先试 2 次，失败再去拉 200KB 的官方 manifest」，
+        /// 而 bmclapi 一旦在冷却里（启动预热把它配额打爆了），就要一路干等 + 重试几十秒，
+        /// 界面就卡在「正在获取 Minecraft xxx 版本信息」。
+        /// </summary>
         private static async Task<string> GetVersionJsonTextAsync(string mcVersion, CancellationToken ct)
         {
             var encoded = Uri.EscapeDataString(mcVersion);
 
-            // 优先 BMCLAPI：一个请求直接拿 JSON，不用先过 manifest
+            var sources = new List<Func<CancellationToken, Task<string>>>
+            {
+                t => MultiThreadDownloader.GetStringAsync($"https://bmclapi2.bangbang93.com/version/{encoded}/json", t),
+                t => FetchOfficialVersionJsonAsync(mcVersion, t)
+            };
+
+            using var race = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            var tcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var remaining = sources.Count;
+            var errors = new List<string>();
+
+            foreach (var fetch in sources)
+            {
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        var text = await fetch(race.Token).ConfigureAwait(false);
+
+                        if (string.IsNullOrWhiteSpace(text) || !text.Contains("\"id\"", StringComparison.Ordinal))
+                            throw new IOException("返回内容不像版本 JSON");
+
+                        if (tcs.TrySetResult(text))
+                        {
+                            LogService.Info($"[版本JSON] 采用 {text.Length} 字节的响应");
+                            try { race.Cancel(); } catch { }    // 另一条别白跑，省配额
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        lock (errors) errors.Add(ex.Message);
+
+                        if (Interlocked.Decrement(ref remaining) == 0)
+                            tcs.TrySetException(new IOException($"拉版本 JSON 失败：{string.Join("；", errors)}"));
+                    }
+                });
+            }
+
+            return await tcs.Task.ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// 官方源：先读本地缓存的版本清单（24 小时有效），没有再拉 manifest。
+        /// manifest 有 200KB，每次下载都重拉纯属浪费，而且国内拉它很慢。
+        /// </summary>
+        private static async Task<string> FetchOfficialVersionJsonAsync(string mcVersion, CancellationToken ct)
+        {
+            var cacheDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WML");
+            var cachePath = Path.Combine(cacheDir, "version-manifest.json");
+
+            string? manifest = null;
+
             try
             {
-                return await Http.GetStringAsync($"https://bmclapi2.bangbang93.com/version/{encoded}/json", ct);
+                if (File.Exists(cachePath) && DateTime.Now - File.GetLastWriteTime(cachePath) < TimeSpan.FromHours(24))
+                    manifest = await File.ReadAllTextAsync(cachePath, ct).ConfigureAwait(false);
             }
-            catch (OperationCanceledException) { throw; }
             catch { }
 
-            // 镜像挂了再回退官方 manifest
-            var manifest = await Http.GetStringAsync("https://piston-meta.mojang.com/mc/game/version_manifest_v2.json", ct);
+            if (manifest == null)
+            {
+                manifest = await MultiThreadDownloader.GetStringAsync(
+                    "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json", ct).ConfigureAwait(false);
+
+                try
+                {
+                    Directory.CreateDirectory(cacheDir);
+                    await File.WriteAllTextAsync(cachePath, manifest, ct).ConfigureAwait(false);
+                }
+                catch { }
+            }
 
             using var doc = JsonDocument.Parse(manifest);
             foreach (var item in doc.RootElement.GetProperty("versions").EnumerateArray())
@@ -104,54 +219,58 @@ namespace WinUi3_Minecraft_Launcher
                 var url = item.GetProperty("url").GetString();
                 if (string.IsNullOrWhiteSpace(url)) break;
 
-                return await Http.GetStringAsync(url, ct);
+                return await MultiThreadDownloader.GetStringAsync(url, ct).ConfigureAwait(false);
             }
 
-            throw new InvalidOperationException($"找不到 Minecraft {mcVersion} 的版本信息");
+            throw new InvalidOperationException($"官方清单里找不到 Minecraft {mcVersion}");
         }
 
+        /// <summary>
+        /// client.jar：三条源（BMCLAPI 版本接口 / BMCLAPI 对象接口 / 官方直链）先测速再下。
+        /// 单源在国内容易被卡到 60KB/s，多源才有机会跑起来。
+        /// </summary>
         private static async Task DownloadClientJarAsync(string mcDir, string mcVersion, CancellationToken ct)
         {
             var dest = GetClientJarPath(mcDir, mcVersion);
             var encoded = Uri.EscapeDataString(mcVersion);
 
+            // 🚨 不要再把 bmclapi 的 /version/../client 放第一位：
+            // 实测它 302 到 piston-data，等于绕一圈还是走国外链路，还白白吃它的限流配额。
+            // 这里直接列官方两套 CDN（piston-data / launcher.mojang，后者实测单流更快），
+            // 再加上 bmclapi 的国内下载节点（178965）作为兜底。
+            var candidates = new List<string>();
+
+            long size = 0;
+
             try
             {
-                await DownloadToFileAsync($"https://bmclapi2.bangbang93.com/version/{encoded}/client", dest, ct);
-                return;
+                var json = await File.ReadAllTextAsync(GetVersionJsonPath(mcDir, mcVersion), ct);
+
+                using var doc = JsonDocument.Parse(json);
+                if (doc.RootElement.TryGetProperty("downloads", out var dl)
+                    && dl.TryGetProperty("client", out var client))
+                {
+                    if (client.TryGetProperty("url", out var u) && u.GetString() is string officialUrl && officialUrl.Length > 0)
+                        candidates.Add(officialUrl);
+
+                    if (client.TryGetProperty("sha1", out var sh) && sh.GetString() is string sha1 && sha1.Length > 0)
+                    {
+                        candidates.Add($"https://launcher.mojang.com/v1/objects/{sha1}/client.jar");
+                        candidates.Add($"https://bmclapi.178965.xyz/download/{sha1}?name=client.jar");
+                    }
+
+                    if (client.TryGetProperty("size", out var sz) && sz.TryGetInt64(out var sv)) size = sv;
+                }
             }
-            catch (OperationCanceledException) { throw; }
-            catch { }
+            catch (Exception ex)
+            {
+                LogService.Warn($"读取 client 下载信息失败：{ex.Message}");
+            }
 
-            // 镜像失败：从刚存下的版本 JSON 里取官方 downloads.client.url
-            var json = await File.ReadAllTextAsync(GetVersionJsonPath(mcDir, mcVersion), ct);
-
-            using var doc = JsonDocument.Parse(json);
-            var url = doc.RootElement.GetProperty("downloads").GetProperty("client").GetProperty("url").GetString();
-
-            if (string.IsNullOrWhiteSpace(url))
+            if (candidates.Count == 0)
                 throw new InvalidDataException("版本 JSON 里没有 client 下载地址");
 
-            await DownloadToFileAsync(url, dest, ct);
-        }
-
-        /// <summary>先写 .downloading 再改名，避免下到一半被杀进程留下半截 jar。</summary>
-        private static async Task DownloadToFileAsync(string url, string dest, CancellationToken ct)
-        {
-            var dir = Path.GetDirectoryName(dest);
-            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-
-            using var resp = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
-            resp.EnsureSuccessStatusCode();
-
-            var tmp = dest + ".downloading";
-
-            using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 81920, true))
-            {
-                await resp.Content.CopyToAsync(fs, ct);
-            }
-
-            File.Move(tmp, dest, true);
+            await MirrorDownloader.DownloadAsync(candidates, dest, size, null, true, ct);
         }
     }
 }

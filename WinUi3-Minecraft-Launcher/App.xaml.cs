@@ -1,4 +1,4 @@
-﻿using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml;
 using System;
 using System.Threading.Tasks;
 
@@ -30,6 +30,21 @@ namespace WinUi3_Minecraft_Launcher
             MainWindow.Activate();
 
             LogService.Info("主窗口已激活");
+
+            // 后台预热加载器清单：等用户点开「下载」时，版本列表已经在内存里了。
+            // 稍微等一会儿，让主窗口先把配置和实例列表读出来，预热才有版本可挑。
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await Task.Delay(1500);
+                    await LoaderVersionCache.StartBackgroundWarmupAsync();
+                }
+                catch (Exception ex)
+                {
+                    LogService.Warn($"启动预热调度失败：{ex.Message}");
+                }
+            });
         }
 
         /// <summary>
@@ -57,3 +72,4 @@ namespace WinUi3_Minecraft_Launcher
         }
     }
 }
+//（注：内容由AI生成）

@@ -22,7 +22,9 @@ namespace WinUi3_Minecraft_Launcher
     {
         private string _mcVersion = "";
         private bool _isDownloading = false;
-        private static readonly HttpClient Http = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
+        // 🚨 安装器 jar 动辄 20MB，60 秒在慢网络上必然超时，超时抛的是 TaskCanceledException，
+        // 以前会被当成"用户取消"。这里放长到 10 分钟，真正的取消交给 CancellationToken。
+        private static readonly HttpClient Http = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
 
         private bool _isUpdatingToggles = false;
         private List<LoaderItem> _loaderCategories = new();
@@ -163,6 +165,54 @@ namespace WinUi3_Minecraft_Launcher
             LoaderDetectHint.Text = names.Count > 0
                 ? $"{_mcVersion} 可用：{string.Join(" / ", names)}{stamp}"
                 : $"{_mcVersion} 这个版本没检测到可用加载器，先装纯净原版吧{stamp}。";
+
+            // 列表一出来就把所有可用加载器的版本清单并发拉齐：用户点谁都是秒开，不用当场等网络
+            _ = WarmAllLoaderCombosAsync(names);
+        }
+
+        /// <summary>
+        /// 并发预热本页所有 ComboBox。缓存命中时几乎瞬完，没命中也只是并发跑一遍，
+        /// 反正 SelectionChanged 那边还有 Items.Count == 0 的兜底。
+        /// </summary>
+        private async Task WarmAllLoaderCombosAsync(List<string> available)
+        {
+            try
+            {
+                var jobs = new List<Task>();
+
+                foreach (var name in available)
+                {
+                    switch (name)
+                    {
+                        case "Fabric":
+                            jobs.Add(LoadFabricVersionsAsync());
+                            jobs.Add(FetchFabricApiVersionsAsync());
+                            break;
+                        case "Quilt": jobs.Add(LoadQuiltVersionsAsync()); break;
+                        case "Forge": jobs.Add(LoadForgeVersionsAsync()); break;
+                        case "NeoForge": jobs.Add(LoadNeoForgeVersionsAsync()); break;
+                        case "OptiFine": jobs.Add(LoadOptiFineVersionsAsync()); break;
+                        case "LiteLoader": jobs.Add(LoadLiteLoaderVersionsAsync()); break;
+                    }
+                }
+
+                if (jobs.Count > 0) await Task.WhenAll(jobs);
+            }
+            catch
+            {
+                // 预热而已，失败无所谓，用户真点了还会再拉一次
+            }
+        }
+
+        /// <summary>往 ComboBox 里倒数据：已经填过就跳过，预热和用户点击不会重复添加。</summary>
+        private static void FillCombo(ComboBox combo, List<string> items, string? emptyHint)
+        {
+            if (combo.Items.Count > 0) return;
+
+            foreach (var item in items) combo.Items.Add(item);
+
+            if (combo.Items.Count > 0) combo.SelectedIndex = 0;
+            else if (!string.IsNullOrEmpty(emptyHint)) combo.PlaceholderText = emptyHint;
         }
 
         /// <summary>手动刷新：绕过缓存重拉七个接口，刷新失败会保留旧数据。</summary>
@@ -332,6 +382,18 @@ namespace WinUi3_Minecraft_Launcher
         private void OptiFineToggle_Toggled(object sender, RoutedEventArgs e) { if (_isUpdatingToggles) return; UpdateToggleState(OptiFineToggle.IsOn, "OptiFine"); }
         private void LiteLoaderToggle_Toggled(object sender, RoutedEventArgs e) { if (_isUpdatingToggles) return; UpdateToggleState(LiteLoaderToggle.IsOn, "LiteLoader"); }
 
+        /// <summary>取某个加载器 ComboBox 当前选中的版本；还没填就是空串。</summary>
+        private string GetComboVersion(string loader) => loader switch
+        {
+            "Fabric" => FabricVersionCombo.SelectedItem as string ?? "",
+            "Quilt" => QuiltVersionCombo.SelectedItem as string ?? "",
+            "Forge" => ForgeVersionCombo.SelectedItem as string ?? "",
+            "NeoForge" => NeoForgeVersionCombo.SelectedItem as string ?? "",
+            "OptiFine" => OptiFineVersionCombo.SelectedItem as string ?? "",
+            "LiteLoader" => LiteLoaderVersionCombo.SelectedItem as string ?? "",
+            _ => ""
+        };
+
         private void UpdateToggleState(bool isOn, string name)
         {
             if (_isUpdatingToggles) return;
@@ -349,6 +411,12 @@ namespace WinUi3_Minecraft_Launcher
                 _isUpdatingToggles = false;
 
                 _selectedLoaderName = name;
+
+                // 预热可能已经把这个加载器的 Combo 填好并选了最新版：
+                // 以 Combo 里真实选中的为准，别让别家加载器残留的版本号混进名字里
+                var comboVersion = GetComboVersion(name);
+                if (!string.IsNullOrEmpty(comboVersion)) _selectedLoaderVersion = comboVersion;
+
                 UpdateVersionName();
             }
             else
@@ -372,134 +440,69 @@ namespace WinUi3_Minecraft_Launcher
         private void LiteLoaderVersionCombo_SelectionChanged(object sender, SelectionChangedEventArgs e) { if (LiteLoaderVersionCombo.SelectedItem is string ver) { _selectedLiteLoaderVersion = ver; _selectedLoaderVersion = ver; if (LiteLoaderToggle.IsOn) UpdateVersionName(); } }
 
         // ================= API 获取逻辑 =================
+        // ================= API 获取逻辑（全部走 LoaderVersionCache，启动时就预热好了） =================
         private async Task LoadFabricVersionsAsync()
         {
             try
             {
-                var json = await Http.GetStringAsync($"https://meta.fabricmc.net/v2/versions/loader/{_mcVersion}");
-                using var doc = JsonDocument.Parse(json);
-                var versionList = new List<string>();
-                foreach (var element in doc.RootElement.EnumerateArray())
-                {
-                    var ver = element.GetProperty("loader").GetProperty("version").GetString() ?? "";
-                    if (!string.IsNullOrEmpty(ver)) versionList.Add(ver);
-                }
-                DispatcherQueue.TryEnqueue(() =>
-                {
-                    foreach (var ver in versionList) FabricVersionCombo.Items.Add(ver);
-                    if (FabricVersionCombo.Items.Count > 0) FabricVersionCombo.SelectedIndex = 0;
-                });
+                var list = await LoaderVersionCache.GetFabricLoadersAsync(_mcVersion);
+                DispatcherQueue.TryEnqueue(() => FillCombo(FabricVersionCombo, list, null));
             }
-            catch { DispatcherQueue.TryEnqueue(() => FabricVersionCombo.PlaceholderText = "网络加载失败"); }
+            catch
+            {
+                DispatcherQueue.TryEnqueue(() => FabricVersionCombo.PlaceholderText = "网络加载失败");
+            }
         }
 
         private async Task FetchFabricApiVersionsAsync()
         {
             try
             {
-                var url = $"https://api.modrinth.com/v2/project/fabric-api/version?game_versions=[\"{_mcVersion}\"]&loaders=[\"fabric\"]";
-                var json = await Http.GetStringAsync(url);
-                using var doc = JsonDocument.Parse(json);
-                var apiVersions = new List<string>();
-                foreach (var element in doc.RootElement.EnumerateArray())
-                {
-                    var verNum = element.GetProperty("version_number").GetString() ?? "";
-                    if (!string.IsNullOrEmpty(verNum)) apiVersions.Add(verNum);
-                }
-                DispatcherQueue.TryEnqueue(() =>
-                {
-                    foreach (var ver in apiVersions) FabricApiVersionCombo.Items.Add(ver);
-                    if (FabricApiVersionCombo.Items.Count > 0) FabricApiVersionCombo.SelectedIndex = 0;
-                });
+                var list = await LoaderVersionCache.GetFabricApiAsync(_mcVersion);
+                DispatcherQueue.TryEnqueue(() => FillCombo(FabricApiVersionCombo, list, null));
             }
-            catch { DispatcherQueue.TryEnqueue(() => FabricApiVersionCombo.PlaceholderText = "网络加载失败"); }
+            catch
+            {
+                DispatcherQueue.TryEnqueue(() => FabricApiVersionCombo.PlaceholderText = "网络加载失败");
+            }
         }
 
         private async Task LoadQuiltVersionsAsync()
         {
             try
             {
-                var json = await Http.GetStringAsync($"https://meta.quiltmc.org/v3/versions/loader/{_mcVersion}");
-                using var doc = JsonDocument.Parse(json);
-                var versionList = new List<string>();
-                foreach (var element in doc.RootElement.EnumerateArray())
-                {
-                    var ver = element.GetProperty("loader").GetProperty("version").GetString() ?? "";
-                    if (!string.IsNullOrEmpty(ver)) versionList.Add(ver);
-                }
-                DispatcherQueue.TryEnqueue(() =>
-                {
-                    foreach (var ver in versionList) QuiltVersionCombo.Items.Add(ver);
-                    if (QuiltVersionCombo.Items.Count > 0) QuiltVersionCombo.SelectedIndex = 0;
-                });
+                var list = await LoaderVersionCache.GetQuiltLoadersAsync(_mcVersion);
+                DispatcherQueue.TryEnqueue(() => FillCombo(QuiltVersionCombo, list, null));
             }
-            catch { DispatcherQueue.TryEnqueue(() => QuiltVersionCombo.PlaceholderText = "网络加载失败"); }
+            catch
+            {
+                DispatcherQueue.TryEnqueue(() => QuiltVersionCombo.PlaceholderText = "网络加载失败");
+            }
         }
 
         private async Task LoadForgeVersionsAsync()
         {
             try
             {
-                var json = await Http.GetStringAsync($"https://bmclapi2.bangbang93.com/forge/minecraft/{_mcVersion}");
-                using var doc = JsonDocument.Parse(json);
-                var versionList = new List<string>();
-                foreach (var element in doc.RootElement.EnumerateArray())
-                {
-                    var ver = element.GetProperty("version").GetString() ?? "";
-                    if (!string.IsNullOrEmpty(ver)) versionList.Add(ver);
-                }
-                DispatcherQueue.TryEnqueue(() =>
-                {
-                    versionList.Reverse();
-                    foreach (var ver in versionList) ForgeVersionCombo.Items.Add(ver);
-                    if (ForgeVersionCombo.Items.Count > 0) ForgeVersionCombo.SelectedIndex = 0;
-                });
+                var list = await LoaderVersionCache.GetForgeLoadersAsync(_mcVersion);
+                DispatcherQueue.TryEnqueue(() => FillCombo(ForgeVersionCombo, list, null));
             }
-            catch { DispatcherQueue.TryEnqueue(() => ForgeVersionCombo.PlaceholderText = "网络加载失败"); }
+            catch
+            {
+                DispatcherQueue.TryEnqueue(() => ForgeVersionCombo.PlaceholderText = "网络加载失败");
+            }
         }
 
         private async Task LoadNeoForgeVersionsAsync()
         {
             try
             {
-                // 1.20.1 走 net/neoforged/forge，其余走 net/neoforged/neoforge
-                string apiUrl = _mcVersion == "1.20.1"
-                    ? "https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/forge"
-                    : "https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/neoforge";
-
-                var json = await Http.GetStringAsync(apiUrl);
-                using var doc = JsonDocument.Parse(json);
-                var versionsObj = doc.RootElement.GetProperty("versions");
-                var versionList = new List<string>();
-
-                string mcVerPrefix = _mcVersion;
-                if (mcVerPrefix == "1.20.1") mcVerPrefix = "47.1";
-                else if (mcVerPrefix.StartsWith("1.")) mcVerPrefix = mcVerPrefix.Substring(2);
-
-                if (mcVerPrefix == "21") mcVerPrefix = "21.0";
-
-                foreach (var item in versionsObj.EnumerateArray())
-                {
-                    var ver = item.GetString() ?? "";
-                    if (ver.StartsWith(mcVerPrefix + ".") || ver.StartsWith(mcVerPrefix + "-"))
-                        versionList.Add(ver);
-                }
-
-                DispatcherQueue.TryEnqueue(() =>
-                {
-                    NeoForgeVersionCombo.Items.Clear();
-                    versionList.Reverse();
-                    foreach (var ver in versionList) NeoForgeVersionCombo.Items.Add(ver);
-
-                    if (NeoForgeVersionCombo.Items.Count > 0)
-                        NeoForgeVersionCombo.SelectedIndex = 0;
-                    else
-                        NeoForgeVersionCombo.PlaceholderText = "未找到适配版本";
-                });
+                // 1.20.1 走 net/neoforged/forge（47.1.x），其余走 net/neoforged/neoforge
+                var list = await LoaderVersionCache.GetNeoForgeLoadersAsync(_mcVersion);
+                DispatcherQueue.TryEnqueue(() => FillCombo(NeoForgeVersionCombo, list, "未找到适配版本"));
             }
-            catch (Exception ex)
+            catch
             {
-                System.Diagnostics.Debug.WriteLine($"[NeoForge Error] {ex.Message}");
                 DispatcherQueue.TryEnqueue(() => NeoForgeVersionCombo.PlaceholderText = "网络加载失败");
             }
         }
@@ -510,35 +513,32 @@ namespace WinUi3_Minecraft_Launcher
         {
             try
             {
-                LiteLoaderVersionCombo.Items.Clear();
+                // LiteLoader 只发到 1.12.2，官方 versions.json 里一个 MC 版本对应一个 loader
+                var list = await LoaderVersionCache.GetLiteLoaderAsync(_mcVersion);
 
-                using var picked = await FetchLiteLoaderNodeAsync(_mcVersion);
-                if (picked == null)
+                DispatcherQueue.TryEnqueue(() =>
                 {
-                    LiteLoaderVersionCombo.PlaceholderText = "这个版本没有 LiteLoader";
-                    return;
-                }
+                    LiteLoaderVersionCombo.Items.Clear();
+                    if (list.Count == 0)
+                    {
+                        LiteLoaderVersionCombo.PlaceholderText = "这个版本没有 LiteLoader";
+                        return;
+                    }
 
-                var version = picked.RootElement.TryGetProperty("version", out var vEl) ? vEl.GetString() ?? "" : "";
-                if (string.IsNullOrEmpty(version))
-                {
-                    LiteLoaderVersionCombo.PlaceholderText = "加载失败";
-                    return;
-                }
-
-                LiteLoaderVersionCombo.Items.Add(version);
-                LiteLoaderVersionCombo.SelectedIndex = 0;
+                    foreach (var version in list) LiteLoaderVersionCombo.Items.Add(version);
+                    LiteLoaderVersionCombo.SelectedIndex = 0;
+                });
             }
             catch
             {
-                LiteLoaderVersionCombo.PlaceholderText = "网络加载失败";
+                DispatcherQueue.TryEnqueue(() => LiteLoaderVersionCombo.PlaceholderText = "网络加载失败");
             }
         }
 
         /// <summary>从 versions.json 里挖出 [mcVersion] 的 liteloader 节点；返回 null 表示该版本没有。</summary>
         private async Task<JsonDocument?> FetchLiteLoaderNodeAsync(string mcVersion)
         {
-            var json = await Http.GetStringAsync("https://dl.liteloader.com/versions/versions.json");
+            var json = await MultiThreadDownloader.GetStringAsync("https://dl.liteloader.com/versions/versions.json", DownloadCenter.Token);
             var doc = JsonDocument.Parse(json);
 
             try
@@ -617,24 +617,13 @@ namespace WinUi3_Minecraft_Launcher
         {
             try
             {
-                var json = await Http.GetStringAsync($"https://bmclapi2.bangbang93.com/optifine/{_mcVersion}");
-                using var doc = JsonDocument.Parse(json);
-                var versionList = new List<string>();
-                foreach (var element in doc.RootElement.EnumerateArray())
-                {
-                    var type = element.GetProperty("type").GetString() ?? "";
-                    var patch = element.GetProperty("patch").GetString() ?? "";
-                    if (!string.IsNullOrEmpty(type) && !string.IsNullOrEmpty(patch)) versionList.Add($"{type}_{patch}");
-                }
-                DispatcherQueue.TryEnqueue(() =>
-                {
-                    versionList.Reverse();
-                    foreach (var ver in versionList) OptiFineVersionCombo.Items.Add(ver);
-                    if (OptiFineVersionCombo.Items.Count > 0) OptiFineVersionCombo.SelectedIndex = 0;
-                    else OptiFineVersionCombo.PlaceholderText = "未找到适配版本";
-                });
+                var list = await LoaderVersionCache.GetOptiFineAsync(_mcVersion);
+                DispatcherQueue.TryEnqueue(() => FillCombo(OptiFineVersionCombo, list, "未找到适配版本"));
             }
-            catch { DispatcherQueue.TryEnqueue(() => OptiFineVersionCombo.PlaceholderText = "网络加载失败"); }
+            catch
+            {
+                DispatcherQueue.TryEnqueue(() => OptiFineVersionCombo.PlaceholderText = "网络加载失败");
+            }
         }
 
         private void BackButton_Click(object sender, RoutedEventArgs e)
@@ -676,7 +665,7 @@ namespace WinUi3_Minecraft_Launcher
             _isDownloading = true;
             StartDownloadButton.IsEnabled = false;
 
-            DownloadCenter.Begin(targetName);
+            var job = DownloadCenter.Begin(targetName);
 
             // 下载跑到下载管理页去显示，用户可以随时离开这个页面
             Frame?.Navigate(typeof(Page8));
@@ -690,15 +679,16 @@ namespace WinUi3_Minecraft_Launcher
                 {
                     // 注意：这个回调是 CmlLib 在后台线程上触发的，这里抛异常没人接会直接把进程带走。
                     // 取消统一交给 InstallAsyncCompat 里的 CancellationToken，这里只安静地停更 UI。
-                    if (DownloadCenter.CancelRequested) return;
+                    if (!DownloadCenter.IsCurrent(job) || DownloadCenter.CancelRequested) return;
                     UpdateDownloadUI(null, $"正在下载: {e.Name} (剩余 {e.TotalTasks - e.ProgressedTasks} 个文件)", -1);
                 };
                 launcher.ByteProgressChanged += (s, e) => { if (e.TotalBytes > 0) UpdateDownloadUI(null, null, (double)e.ProgressedBytes / e.TotalBytes * 60); };
 
                 if (_selectedLoaderName == "原版")
                 {
-                    // 用户要的就是原版本身：完整安装，和以前一样
+                    // 用户要的就是原版本身：先并发把核心文件抓好，再交给 CmlLib 校验
                     UpdateDownloadUI("正在下载原版核心...", "", 5);
+                    await PrefetchCoreAsync(mcDir, _mcVersion);
                     await InstallAsyncCompat(launcher, _mcVersion);
                 }
                 else
@@ -710,6 +700,9 @@ namespace WinUi3_Minecraft_Launcher
                         mcDir, _mcVersion, LoaderNeedsVanillaJar(_selectedLoaderName),
                         new ActionProgress<string>(text => UpdateDownloadUI(null, text, -1)),
                         DownloadCenter.Token);
+
+                    // 并发预取原版核心文件（含 client.jar），后面 InstallAsync 只做校验
+                    await PrefetchCoreAsync(mcDir, _mcVersion);
                 }
                 DownloadCenter.ThrowIfCancelled();
 
@@ -723,8 +716,12 @@ namespace WinUi3_Minecraft_Launcher
                 {
                     UpdateDownloadUI("正在获取 Fabric JSON...", "", 65);
                     await InstallFabricViaApiAsync(mcDir, _mcVersion, _selectedLoaderVersion, targetName);
+
+                    // 原版 jar 硬链接进实例目录：CmlLib 看到文件在，就不会再下一份
+                    VanillaCoreService.TryLinkClientJar(mcDir, _mcVersion, targetName);
+
                     UpdateDownloadUI("正在补全依赖库...", "", 70);
-                    await InstallAsyncCompat(launcher, targetName);
+                    await InstallLoaderInstanceAsync(launcher, targetName, _mcVersion);
 
                     if (!string.IsNullOrEmpty(_selectedFabricApiVersion))
                     {
@@ -736,8 +733,11 @@ namespace WinUi3_Minecraft_Launcher
                 {
                     UpdateDownloadUI("正在获取 Quilt JSON...", "", 65);
                     await InstallQuiltViaApiAsync(mcDir, _mcVersion, _selectedLoaderVersion, targetName);
+
+                    VanillaCoreService.TryLinkClientJar(mcDir, _mcVersion, targetName);
+
                     UpdateDownloadUI("正在补全依赖库...", "", 70);
-                    await InstallAsyncCompat(launcher, targetName);
+                    await InstallLoaderInstanceAsync(launcher, targetName, _mcVersion);
                 }
                 else if (_selectedLoaderName == "Forge" && !string.IsNullOrEmpty(_selectedLoaderVersion))
                 {
@@ -766,9 +766,14 @@ namespace WinUi3_Minecraft_Launcher
                 UpdateDownloadUI("安装完成！", "", 100);
                 DownloadCenter.Complete($"版本 {targetName} 安装完成");
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (DownloadCenter.CancelRequested && DownloadCenter.IsCurrent(job))
             {
                 DownloadCenter.Fail("已取消下载");
+            }
+            catch (OperationCanceledException)
+            {
+                // 走到这儿说明没人点取消：这是连接/读取超时被底层抛成了 TaskCanceledException
+                DownloadCenter.Fail("网络超时：连接长时间没响应，请重试");
             }
             catch (Exception ex)
             {
@@ -776,14 +781,18 @@ namespace WinUi3_Minecraft_Launcher
             }
             finally
             {
-                _isDownloading = false;
-                StartDownloadButton.IsEnabled = true;
+                // 旧任务的收尾不要去动新任务的按钮
+                if (DownloadCenter.IsCurrent(job))
+                {
+                    _isDownloading = false;
+                    StartDownloadButton.IsEnabled = true;
+                }
             }
         }
 
         private async Task InstallFabricViaApiAsync(string mcDir, string mcVersion, string loaderVersion, string targetName)
         {
-            string json = await Http.GetStringAsync($"https://meta.fabricmc.net/v2/versions/loader/{mcVersion}/{loaderVersion}/profile/json");
+            string json = await MultiThreadDownloader.GetStringAsync($"https://meta.fabricmc.net/v2/versions/loader/{mcVersion}/{loaderVersion}/profile/json", DownloadCenter.Token);
             var node = JsonNode.Parse(json);
             if (node is JsonObject obj) { obj["id"] = targetName; json = obj.ToJsonString(); }
             var versionDir = Path.Combine(mcDir, "versions", targetName);
@@ -793,7 +802,7 @@ namespace WinUi3_Minecraft_Launcher
 
         private async Task InstallQuiltViaApiAsync(string mcDir, string mcVersion, string loaderVersion, string targetName)
         {
-            string json = await Http.GetStringAsync($"https://meta.quiltmc.org/v3/versions/loader/{mcVersion}/{loaderVersion}/profile/json");
+            string json = await MultiThreadDownloader.GetStringAsync($"https://meta.quiltmc.org/v3/versions/loader/{mcVersion}/{loaderVersion}/profile/json", DownloadCenter.Token);
             var node = JsonNode.Parse(json);
             if (node is JsonObject obj) { obj["id"] = targetName; json = obj.ToJsonString(); }
             var versionDir = Path.Combine(mcDir, "versions", targetName);
@@ -927,6 +936,59 @@ namespace WinUi3_Minecraft_Launcher
         }
 
         /// <summary>
+        /// 并发预取某个原版版本的核心文件（jar / 库 / 资源）。
+        /// 只是加速：失败也不抛，CmlLib 后面会补。
+        /// </summary>
+        private async Task PrefetchCoreAsync(string mcDir, string mcVersion)
+        {
+            try
+            {
+                await CoreFilePrefetcher.PrefetchAsync(
+                    mcDir, mcVersion, includeClientJar: true,
+                    // 预取阶段占 5% ~ 60% 的进度条，第二行显示真实已下/总量，用户能看见它在动
+                    new ActionProgress<CoreFilePrefetcher.PrefetchProgress>(p =>
+                        UpdateDownloadUI(
+                            p.Status,
+                            p.TotalBytes > 0
+                                ? $"{FormatBytes(p.DownloadedBytes)} / {FormatBytes(p.TotalBytes)}"
+                                : null,
+                            5 + p.Percent * 0.55)),
+                    DownloadCenter.Token);
+            }
+            catch (OperationCanceledException) when (DownloadCenter.CancelRequested) { throw; }
+            catch (Exception ex)
+            {
+                LogService.Warn($"核心预取失败，回退串行安装：{ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// 装加载器实例的正常路径：库、资源、原版 jar 全靠 inheritsFrom 由 CmlLib 补齐，不再预装原版。
+        /// 万一 CmlLib 的父版本解析不认「只有 JSON 的父版本」，这里自动回退一次完整原版安装再重试；
+        /// 最坏情况只是多下一次原版，不会把实例装坏，也不会让用户看到半截失败。
+        /// </summary>
+        private async Task InstallLoaderInstanceAsync(MinecraftLauncher launcher, string instanceName, string baseVersion)
+        {
+            try
+            {
+                await InstallAsyncCompat(launcher, instanceName);
+                return;
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex)
+            {
+                if (string.Equals(instanceName, baseVersion, StringComparison.OrdinalIgnoreCase))
+                    throw;
+
+                LogService.Warn($"加载器实例 {instanceName} 安装失败，回退完整安装原版 {baseVersion}：{ex.Message}");
+                UpdateDownloadUI(null, $"父版本不完整，回退安装原版 {baseVersion}…", -1);
+
+                await InstallAsyncCompat(launcher, baseVersion);
+                await InstallAsyncCompat(launcher, instanceName);
+            }
+        }
+
+        /// <summary>
         /// 哪些加载器真的要本地有原版 client.jar：
         /// Forge / NeoForge / OptiFine / LiteLoader 的安装器要读原版 jar 来 patch；
         /// Fabric / Quilt 只写 JSON，靠 inheritsFrom 让 CmlLib 自己补齐。
@@ -1054,7 +1116,7 @@ namespace WinUi3_Minecraft_Launcher
 
             _isDownloading = true;
             StartDownloadButton.IsEnabled = false;
-            DownloadCenter.Begin($"{name} 修改安装");
+            var job = DownloadCenter.Begin($"{name} 修改安装");
 
             string? backup = null;
 
@@ -1069,7 +1131,7 @@ namespace WinUi3_Minecraft_Launcher
 
                 launcher.FileProgressChanged += (s, e) =>
                 {
-                    if (DownloadCenter.CancelRequested) return;
+                    if (!DownloadCenter.IsCurrent(job) || DownloadCenter.CancelRequested) return;
                     UpdateDownloadUI(null, $"正在下载: {e.Name} (剩余 {e.TotalTasks - e.ProgressedTasks} 个文件)", -1);
                 };
                 launcher.ByteProgressChanged += (s, e) =>
@@ -1105,13 +1167,13 @@ namespace WinUi3_Minecraft_Launcher
                 else if (_selectedLoaderName == "Fabric")
                 {
                     UpdateDownloadUI("正在写入 Fabric 配置…", "", 60);
-                    var json = await Http.GetStringAsync($"https://meta.fabricmc.net/v2/versions/loader/{baseVersion}/{loaderVersion}/profile/json");
+                    var json = await MultiThreadDownloader.GetStringAsync($"https://meta.fabricmc.net/v2/versions/loader/{baseVersion}/{loaderVersion}/profile/json", DownloadCenter.Token);
                     InstanceInstallService.WriteLoaderJson(mcDir, name, json);
                 }
                 else if (_selectedLoaderName == "Quilt")
                 {
                     UpdateDownloadUI("正在写入 Quilt 配置…", "", 60);
-                    var json = await Http.GetStringAsync($"https://meta.quiltmc.org/v3/versions/loader/{baseVersion}/{loaderVersion}/profile/json");
+                    var json = await MultiThreadDownloader.GetStringAsync($"https://meta.quiltmc.org/v3/versions/loader/{baseVersion}/{loaderVersion}/profile/json", DownloadCenter.Token);
                     InstanceInstallService.WriteLoaderJson(mcDir, name, json);
                 }
                 else if (_selectedLoaderName == "Forge" || _selectedLoaderName == "NeoForge")
@@ -1136,8 +1198,11 @@ namespace WinUi3_Minecraft_Launcher
 
                 DownloadCenter.ThrowIfCancelled();
 
+                // 原版 jar 链接进实例目录，避免 CmlLib 再下一份
+                VanillaCoreService.TryLinkClientJar(mcDir, baseVersion, name);
+
                 UpdateDownloadUI("正在补全依赖库…", "", 80);
-                await InstallAsyncCompat(launcher, name);
+                await InstallLoaderInstanceAsync(launcher, name, baseVersion);
 
                 UpdateDownloadUI("修改完成！", "", 100);
                 DownloadCenter.Complete($"{name} 修改完成");
@@ -1146,7 +1211,7 @@ namespace WinUi3_Minecraft_Launcher
                     $"实例「{name}」现在是 {target}。\n\n备份文件：\n{backup}\n\n" +
                     "进游戏看看有没有报错，崩了就把备份解压回 versions 目录。");
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (DownloadCenter.CancelRequested && DownloadCenter.IsCurrent(job))
             {
                 DownloadCenter.Fail("已取消修改");
                 var rolled = TryRollback(mcDir, name, backup);
@@ -1161,8 +1226,11 @@ namespace WinUi3_Minecraft_Launcher
             }
             finally
             {
-                _isDownloading = false;
-                StartDownloadButton.IsEnabled = true;
+                if (DownloadCenter.IsCurrent(job))
+                {
+                    _isDownloading = false;
+                    StartDownloadButton.IsEnabled = true;
+                }
             }
         }
 
@@ -1235,6 +1303,15 @@ namespace WinUi3_Minecraft_Launcher
             return json ?? throw new Exception("安装器跑完了，但 versions 里没找到它生成的版本文件。请确认加载器版本与游戏版本匹配。");
         }
 
+        private static string FormatBytes(long bytes)
+        {
+            if (bytes < 1024) return $"{bytes} B";
+            var kb = bytes / 1024.0;
+            if (kb < 1024) return $"{kb:F1} KB";
+            var mb = kb / 1024.0;
+            return mb < 1024 ? $"{mb:F1} MB" : $"{mb / 1024:F2} GB";
+        }
+
         private void UpdateDownloadUI(string? status, string? fileInfo, double progress)
         {
             // 进度统一汇报给 DownloadCenter，由「下载管理」页负责画
@@ -1262,7 +1339,7 @@ namespace WinUi3_Minecraft_Launcher
         private async Task DownloadFabricApiAsync(string mcDir, string mcVersion, string apiVersion, string targetName)
         {
             var url = $"https://api.modrinth.com/v2/project/fabric-api/version?game_versions=[\"{mcVersion}\"]&loaders=[\"fabric\"]";
-            var json = await Http.GetStringAsync(url);
+            var json = await MultiThreadDownloader.GetStringAsync(url, DownloadCenter.Token);
             using var doc = JsonDocument.Parse(json);
             string? downloadUrl = null, fileName = null;
             foreach (var ver in doc.RootElement.EnumerateArray())

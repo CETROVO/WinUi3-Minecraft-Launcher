@@ -228,19 +228,21 @@ namespace WinUi3_Minecraft_Launcher
             if (index.LoaderType == "vanilla")
             {
                 progress?.Report(new ModpackProgress { Status = $"正在安装 Minecraft {index.McVersion}…", Percent = 5 });
+                await PrefetchCoreAsync(mcDir, index.McVersion, progress, ct);
                 await InstallVersionCompat(launcher, index.McVersion, ct);
             }
             else
             {
                 progress?.Report(new ModpackProgress { Status = $"正在准备 Minecraft {index.McVersion} 核心…", Percent = 5 });
 
-                var needClientJar = index.LoaderType is "forge" or "neoforge";
-
+                // 统一把 client.jar 也准备好：后面硬链接进实例目录要用
                 await VanillaCoreService.EnsureCoreAsync(
-                    mcDir, index.McVersion, needClientJar,
+                    mcDir, index.McVersion, needClientJar: true,
                     new ActionProgress<string>(text =>
                         progress?.Report(new ModpackProgress { Status = text, Percent = 8 })),
                     ct);
+
+                await PrefetchCoreAsync(mcDir, index.McVersion, progress, ct);
             }
             ct.ThrowIfCancellationRequested();
 
@@ -261,8 +263,11 @@ namespace WinUi3_Minecraft_Launcher
                 var json = await Http.GetStringAsync(url, ct);
                 InstanceInstallService.WriteLoaderJson(mcDir, instanceName, json);
 
+                // 原版 jar 硬链接进实例目录，CmlLib 就不会再下一份
+                VanillaCoreService.TryLinkClientJar(mcDir, index.McVersion, instanceName);
+
                 progress?.Report(new ModpackProgress { Status = "正在补全加载器依赖库…", Percent = 40 });
-                await InstallVersionCompat(launcher, instanceName, ct);
+                await InstallLoaderVersionWithFallbackAsync(launcher, instanceName, index.McVersion, ct);
             }
             else
             {
@@ -280,7 +285,7 @@ namespace WinUi3_Minecraft_Launcher
                 InstanceInstallService.WriteLoaderJson(mcDir, instanceName, rawJson);
 
                 progress?.Report(new ModpackProgress { Status = "正在补全加载器依赖库…", Percent = 45 });
-                await InstallVersionCompat(launcher, instanceName, ct);
+                await InstallLoaderVersionWithFallbackAsync(launcher, instanceName, index.McVersion, ct);
             }
 
             ct.ThrowIfCancellationRequested();
@@ -405,6 +410,50 @@ namespace WinUi3_Minecraft_Launcher
         }
 
         // ================= 内部实现 =================
+
+        /// <summary>
+        /// 装加载器实例：正常靠 inheritsFrom 补齐，失败时回退一次完整原版安装再重试。
+        /// </summary>
+        private static async Task InstallLoaderVersionWithFallbackAsync(
+            MinecraftLauncher launcher, string instanceName, string baseVersion, CancellationToken ct)
+        {
+            try
+            {
+                await InstallVersionCompat(launcher, instanceName, ct);
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex)
+            {
+                if (string.Equals(instanceName, baseVersion, StringComparison.OrdinalIgnoreCase)) throw;
+
+                LogService.Warn($"整合包实例 {instanceName} 安装失败，回退完整安装原版 {baseVersion}：{ex.Message}");
+
+                await InstallVersionCompat(launcher, baseVersion, ct);
+                await InstallVersionCompat(launcher, instanceName, ct);
+            }
+        }
+
+        /// <summary>并发预取原版核心文件；失败只记日志，交给 CmlLib 补。</summary>
+        private static async Task PrefetchCoreAsync(
+            string mcDir, string mcVersion, IProgress<ModpackProgress>? progress, CancellationToken ct)
+        {
+            try
+            {
+                await CoreFilePrefetcher.PrefetchAsync(
+                    mcDir, mcVersion, includeClientJar: true,
+                    new ActionProgress<CoreFilePrefetcher.PrefetchProgress>(p =>
+                        progress?.Report(new ModpackProgress
+                        {
+                            Status = p.Status,
+                            Percent = 8 + p.Percent * 0.15
+                        })), ct);
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex)
+            {
+                LogService.Warn($"整合包核心预取失败，回退串行安装：{ex.Message}");
+            }
+        }
 
         private static async Task InstallVersionCompat(MinecraftLauncher launcher, string versionName, CancellationToken ct)
         {

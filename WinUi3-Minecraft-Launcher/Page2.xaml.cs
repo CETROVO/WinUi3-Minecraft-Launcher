@@ -46,6 +46,15 @@ namespace WinUi3_Minecraft_Launcher
         private readonly HttpClient Http = new HttpClient();
         private CancellationTokenSource? _javaDownloadCts;
 
+        // 页面是否还活着：导航走了以后的 UI 更新一律跳过，别再戳已卸载的控件
+        private bool _isActive = true;
+
+        // 圆点笔刷全页共用这 4 个，别给 900 个版本对象各造一个 Brush（既慢又容易在 COM 层炸）
+        private SolidColorBrush? _dotRelease;
+        private SolidColorBrush? _dotSnapshot;
+        private SolidColorBrush? _dotOld;
+        private SolidColorBrush? _dotApril;
+
         // 目录和当前版本一律从 ConfigService 读，避开 LauncherState 的二义性问题
         private static string RootPath => ConfigService.Load().ActiveFolderPath ?? "";
         private static string? ActiveVersionName => ConfigService.Load().ActiveVersionName;
@@ -56,6 +65,7 @@ namespace WinUi3_Minecraft_Launcher
             Http.Timeout = TimeSpan.FromSeconds(60);
             Http.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
             this.Loaded += Page2_Loaded;
+            this.Unloaded += (_, __) => _isActive = false;
         }
 
         protected override async void OnNavigatedTo(NavigationEventArgs e)
@@ -590,13 +600,19 @@ namespace WinUi3_Minecraft_Launcher
 
         private async Task LoadVersionsAsync()
         {
-            LoadingPanel.Visibility = Visibility.Visible;
-            VersionGroupsScroll.Visibility = Visibility.Collapsed;
+            if (_isActive)
+            {
+                LoadingPanel.Visibility = Visibility.Visible;
+                VersionGroupsScroll.Visibility = Visibility.Collapsed;
+            }
 
             try
             {
                 _allVersions = await DownloadService.GetVersionManifestAsync();
                 _isDataLoaded = true;
+
+                // 清单是在后台线程解析的，回来的时候页面可能已经被导航走了
+                if (!_isActive) return;
 
                 FillVersionGroups();
                 FillLatestCard();
@@ -606,16 +622,37 @@ namespace WinUi3_Minecraft_Launcher
             }
             catch (Exception ex)
             {
+                LogService.Warn($"获取版本列表失败：{ex.Message}");
+
+                if (!_isActive) return;
+
                 LoadingPanel.Visibility = Visibility.Collapsed;
                 await ShowDialogAsync("网络错误", $"获取版本列表失败：\n{ex.Message}");
             }
         }
 
         /// <summary>按 PCL 的分法把清单拆成 正式 / 预览 / 远古 / 愚人节 四组。</summary>
+        /// <summary>
+        /// 圆点笔刷只在 UI 线程造一次，之后所有条目共用。
+        /// 以前这里是 900 个 new SolidColorBrush(...)，每个都是一次 COM 调用，
+        /// 在调试器里随便一个失败就是 0x8000FFFF。
+        /// </summary>
+        private void EnsureDotBrushes()
+        {
+            if (_dotRelease != null) return;
+
+            _dotRelease = new SolidColorBrush(Colors.DodgerBlue);
+            _dotSnapshot = new SolidColorBrush(Colors.OrangeRed);
+            _dotOld = new SolidColorBrush(Colors.Gray);
+            _dotApril = new SolidColorBrush(Colors.Purple);
+        }
+
         private void FillVersionGroups()
         {
             try
             {
+                EnsureDotBrushes();
+
                 var release = _allVersions.Where(v => v.Type == "release")
                                           .OrderByDescending(v => v.ReleaseTime).ToList();
                 var april = _allVersions.Where(v => IsAprilFools(v))
@@ -625,10 +662,10 @@ namespace WinUi3_Minecraft_Launcher
                 var old = _allVersions.Where(v => v.Type == "old_beta" || v.Type == "old_alpha")
                                       .OrderByDescending(v => v.ReleaseTime).ToList();
 
-                foreach (var v in release) v.DotColor = new SolidColorBrush(Colors.DodgerBlue);
-                foreach (var v in snapshot) v.DotColor = new SolidColorBrush(Colors.OrangeRed);
-                foreach (var v in old) v.DotColor = new SolidColorBrush(Colors.Gray);
-                foreach (var v in april) v.DotColor = new SolidColorBrush(Colors.Purple);
+                foreach (var v in release) v.DotColor = _dotRelease;
+                foreach (var v in snapshot) v.DotColor = _dotSnapshot;
+                foreach (var v in old) v.DotColor = _dotOld;
+                foreach (var v in april) v.DotColor = _dotApril;
 
                 ReleaseVersionList.ItemsSource = release;
                 SnapshotVersionList.ItemsSource = snapshot;
@@ -644,7 +681,11 @@ namespace WinUi3_Minecraft_Launcher
                 OldGroup.Visibility = old.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
                 AprilFoolsGroup.Visibility = april.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             }
-            catch { }
+            catch (Exception ex)
+            {
+                // 以前是 catch {}，出了问题连日志都没有，只剩调试器弹窗
+                LogService.Warn($"填充版本列表失败：{ex.Message}");
+            }
         }
 
         private void FillLatestCard()

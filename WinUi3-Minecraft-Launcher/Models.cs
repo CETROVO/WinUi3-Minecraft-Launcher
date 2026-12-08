@@ -182,7 +182,14 @@ namespace WinUi3_Minecraft_Launcher
         public string Type { get; set; } = "";
         public string Url { get; set; } = "";
         public string ReleaseTime { get; set; } = "";
-        public SolidColorBrush DotColor { get; set; } = new SolidColorBrush(Colors.DodgerBlue);
+        /// <summary>
+        /// 🚨 这里绝对不能写 new SolidColorBrush(...) 当默认值。
+        /// 这个对象是 DownloadService 在后台线程里成批构造的，而 WinUI 的 Brush 只活在 UI 线程，
+        /// 后台线程上创建不会给你「跨线程访问」的友好提示，而是直接甩
+        /// COMException 0x8000FFFF「Catastrophic failure」，整个启动器当场带走。
+        /// 默认 null，颜色统一由 Page2.FillVersionGroups 在 UI 线程上赋。
+        /// </summary>
+        public SolidColorBrush? DotColor { get; set; }
 
         /// <summary>列表里显示用：ISO 转本地时间，前面加「发布于」。</summary>
         public string ReleaseTimeText
