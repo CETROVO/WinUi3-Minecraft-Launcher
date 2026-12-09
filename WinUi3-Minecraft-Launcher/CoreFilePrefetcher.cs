@@ -27,6 +27,12 @@ namespace WinUi3_Minecraft_Launcher
         /// </summary>
         private const int ParallelFiles = 24;
 
+        /// <summary>
+        /// assets 是几千个几十 KB 的小文件，瓶颈完全是往返延迟不是带宽，
+        /// 所以它单独用一个更高的并发池：24 条拉 4000 个文件要等到天亮。
+        /// </summary>
+        private const int AssetsParallel = 48;
+
         private const string BmclApi = "https://bmclapi2.bangbang93.com";
 
         /// <summary>官方资源 CDN：assets 有几千个，只有它不限流。</summary>
@@ -57,6 +63,9 @@ namespace WinUi3_Minecraft_Launcher
 
         private sealed class FileTask
         {
+            /// <summary>jar / lib / asset，只用来分并发池和进度文案。</summary>
+            public string Kind = "lib";
+
             public string Url = "";
             public string FallbackUrl = "";
             public string Path = "";
@@ -143,20 +152,35 @@ namespace WinUi3_Minecraft_Launcher
                     return;
                 }
 
+                var assetCount = tasks.Count(t => t.Kind == "asset");
+
+                // 插值里不能直接塞三元的字符串字面量（内层引号会把插值串截断，就是 CS8361），先算好
+                var batchLabel = assetCount == tasks.Count ? "资源文件" : "核心文件";
+
                 progress?.Report(new PrefetchProgress
                 {
                     Status = tasks.Count == 1
                         ? "正在分段下载核心文件…"
-                        : $"正在并发下载核心文件（{tasks.Count} 个）…",
+                        : $"正在并发下载{batchLabel}（{tasks.Count} 个）…",
                     Total = tasks.Count,
                     TotalBytes = tasks.Sum(t => t.Size > 0 ? t.Size : 20L * 1024 * 1024)
                 });
+
+                // 🚨 同一个目标路径只能有一个下载任务。
+                // 父链合并、artifact 与 classifiers 交叉时完全可能出现两条任务指向同一个 jar，
+                // 两个任务同时写同一个 .part / 同时改名，就是日志里那串
+                // "The process cannot access the file because it is being used by another process."
+                tasks = tasks
+                    .GroupBy(t => t.Path, StringComparer.OrdinalIgnoreCase)
+                    .Select(g => g.First())
+                    .ToList();
 
                 // 用数组包一层：Interlocked 需要 ref，被 lambda 捕获的局部变量不能直接 ref
                 var done = new int[1];
                 var bytes = new long[1];
                 var failed = new int[1];
-                var gate = new SemaphoreSlim(ParallelFiles, ParallelFiles);
+                var fileGate = new SemaphoreSlim(ParallelFiles, ParallelFiles);
+                var assetGate = new SemaphoreSlim(AssetsParallel, AssetsParallel);
                 var lastReportTick = new long[1];
 
                 // 总量：知道大小的按真实大小，不知道的（client.jar）按 20MB 估
@@ -171,7 +195,7 @@ namespace WinUi3_Minecraft_Launcher
                     {
                         Status = tasks.Count == 1
                             ? "正在分段下载核心文件…"
-                            : $"正在并发下载核心文件（{Volatile.Read(ref done[0])}/{tasks.Count}）…",
+                            : $"正在并发下载{batchLabel}（{Volatile.Read(ref done[0])}/{tasks.Count}）…",
                         Done = Volatile.Read(ref done[0]),
                         Total = tasks.Count,
                         DownloadedBytes = Volatile.Read(ref bytes[0]),
@@ -181,6 +205,7 @@ namespace WinUi3_Minecraft_Launcher
 
                 var running = tasks.Select(async task =>
                 {
+                    var gate = task.Kind == "asset" ? assetGate : fileGate;
                     await gate.WaitAsync(ct).ConfigureAwait(false);
                     try
                     {
@@ -416,8 +441,10 @@ namespace WinUi3_Minecraft_Launcher
 
                     tasks.Add(new FileTask
                     {
-                        // 🔥 assets 动辄几千个，绝对不能用会被限流的 bmclapi，官方 CDN 不设配额
+                        Kind = "asset",
                         Url = $"{OfficialAssets}/{prefix}/{hash}",
+                        // 官方 CDN 国内偶尔抽风，单文件失败就换 bmclapi 同一个 object（支持 Range，且 assets 不在短时配额里）
+                        FallbackUrl = $"{BmclApi}/assets/{prefix}/{hash}",
                         Path = Path.Combine(mcDir, "assets", "objects", prefix, hash),
                         Size = size
                     });

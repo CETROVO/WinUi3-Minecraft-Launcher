@@ -633,7 +633,24 @@ namespace WinUi3_Minecraft_Launcher
                     try
                     {
                         if (Directory.Exists(_versionDir)) Directory.Delete(_versionDir, true);
-                        if (LauncherState.CurrentVersionName == _versionName) LauncherState.CurrentVersionName = null;
+
+                        // 删掉的是当前版本：状态和配置一起清，并让侧栏立刻刷新，
+                        // 不然启动页还挂着已经不存在的版本名。
+                        if (LauncherState.CurrentVersionName == _versionName)
+                        {
+                            LauncherState.CurrentVersionName = null;
+
+                            try
+                            {
+                                var cfg = ConfigService.Load();
+                                cfg.ActiveVersionName = "";
+                                ConfigService.Save(cfg);
+                            }
+                            catch { }
+                        }
+
+                        if (App.MainWindow is MainWindow mw) mw.UpdateVersionDisplay();
+
                         BackButton_Click(null, null);
                     }
                     catch (Exception ex) { await ShowDialogAsync("删除失败", ex.Message); }

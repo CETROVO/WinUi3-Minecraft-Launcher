@@ -28,6 +28,13 @@ namespace WinUi3_Minecraft_Launcher
 
         private static readonly TimeSpan RankCacheLife = TimeSpan.FromMinutes(10);
 
+        /// <summary>
+        /// 同一个目标文件只允许一条下载线在跑。
+        /// 预取、CmlLib 补齐、手动重试三条路都可能盯上同一个 jar，
+        /// 并发写同一个 .part + 抢着改名，就是日志里那串"文件被占用"的来源。
+        /// </summary>
+        private static readonly ConcurrentDictionary<string, SemaphoreSlim> PathLocks = new();
+
         private static readonly ConcurrentDictionary<string, (string url, DateTime at)> RankCache = new();
 
         /// <summary>
@@ -47,6 +54,23 @@ namespace WinUi3_Minecraft_Launcher
             if (candidates.Count == 0)
                 throw new ArgumentException("没有可用的下载地址", nameof(urls));
 
+            var pathLock = PathLocks.GetOrAdd(Path.GetFullPath(destPath), _ => new SemaphoreSlim(1, 1));
+            await pathLock.WaitAsync(ct).ConfigureAwait(false);
+
+            try
+            {
+                await DownloadCoreAsync(candidates, destPath, knownSize, onProgress, rank, ct).ConfigureAwait(false);
+            }
+            finally
+            {
+                pathLock.Release();
+            }
+        }
+
+        private static async Task DownloadCoreAsync(
+            List<string> candidates, string destPath, long knownSize,
+            Action<long, long>? onProgress, bool rank, CancellationToken ct)
+        {
             if (candidates.Count == 1)
             {
                 await MultiThreadDownloader.DownloadAsync(candidates[0], destPath, knownSize, onProgress, ct).ConfigureAwait(false);

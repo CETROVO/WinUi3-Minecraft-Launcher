@@ -1,5 +1,4 @@
-﻿using Microsoft.Win32.SafeHandles;
-using System;
+﻿using System;
 using System.Buffers;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -11,6 +10,7 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Win32.SafeHandles;
 
 namespace WinUi3_Minecraft_Launcher
 {
@@ -45,6 +45,12 @@ namespace WinUi3_Minecraft_Launcher
         private const int CdnHostConnections = 32;
 
         private const int NormalHostConnections = 16;
+
+        /// <summary>
+        /// 资源 CDN 单独放行：assets 是几千个小文件，并发全靠文件数堆，
+        /// 卡在 32 条的话预取器开 48 个文件也只能有 32 个在真正跑。
+        /// </summary>
+        private const int AssetsHostConnections = 64;
 
         /// <summary>429 之后最多重试几次。</summary>
         private const int MaxAttempts = 5;
@@ -296,7 +302,9 @@ namespace WinUi3_Minecraft_Launcher
             {
                 var limit = IsThrottledHost(h)
                     ? ThrottledHostConnections
-                    : IsCdnHost(h) ? CdnHostConnections : NormalHostConnections;
+                    : h.Contains("resources.download.minecraft", StringComparison.OrdinalIgnoreCase)
+                        ? AssetsHostConnections
+                        : IsCdnHost(h) ? CdnHostConnections : NormalHostConnections;
 
                 return new SemaphoreSlim(limit, limit);
             });
@@ -370,22 +378,44 @@ namespace WinUi3_Minecraft_Launcher
             try { File.Delete(path); } catch { }
         }
 
-        /// <summary>换名偶尔会撞上 CmlLib 正在读同一个文件，重试几次比直接失败体面。</summary>
+        /// <summary>
+        /// 换名。Windows 上 "Move 覆盖已有文件" 要求目标没被任何进程打开，
+        /// 杀毒软件扫一眼、CmlLib 校验一次，都会让这步失败，进而把整个文件判成失败重下。
+        /// 所以：先删目标再 Move；都不行就退化成复制（不改 inode，避免硬链接失效）。
+        /// </summary>
         private static void MoveWithRetry(string from, string to)
         {
             Exception? last = null;
 
-            for (var i = 0; i < 5; i++)
+            for (var i = 0; i < 6; i++)
             {
                 try
                 {
-                    File.Move(from, to, true);
+                    if (File.Exists(to)) File.Delete(to);
+                    File.Move(from, to);
                     return;
                 }
                 catch (Exception ex)
                 {
                     last = ex;
-                    Thread.Sleep(300 * (i + 1));
+                    Thread.Sleep(200 * (i + 1));
+                }
+            }
+
+            // 复制兜底：目标被读锁定时 Move 会失败，但读锁定通常允许写入新内容？
+            // 不行就继续重试，绝不因为这一步把已经下好的字节丢掉。
+            for (var i = 0; i < 6; i++)
+            {
+                try
+                {
+                    File.Copy(from, to, true);
+                    TryDelete(from);
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    last = ex;
+                    Thread.Sleep(200 * (i + 1));
                 }
             }
 
@@ -544,6 +574,9 @@ namespace WinUi3_Minecraft_Launcher
                 // —— 日志里那几百条"文件被占用"就是这么来的。
                 try { segCts.Cancel(); } catch { }
                 try { await Task.WhenAll(tasks).ConfigureAwait(false); } catch { }
+
+                // RC-1：失败/取消就把半截的 .part 清掉，别在用户盘里留垃圾
+                TryDelete(tmp);
                 throw;
             }
 

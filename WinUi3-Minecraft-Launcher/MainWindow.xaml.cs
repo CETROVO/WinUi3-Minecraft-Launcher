@@ -225,10 +225,41 @@ namespace WinUi3_Minecraft_Launcher
 
         public void UpdateVersionDisplay()
         {
+            // 先自愈：实例可能在别的地方被删了（版本详情页、手动删目录），
+            // 这里发现目录没了就把选择清掉，顺手写回配置，别让侧栏一直挂着幽灵版本。
+            ValidateCurrentVersion();
+
             DispatcherQueue.TryEnqueue(() =>
             {
                 CurrentVersionText.Text = string.IsNullOrEmpty(LauncherState.CurrentVersionName) ? "未选择版本" : LauncherState.CurrentVersionName;
             });
+        }
+
+        /// <summary>当前选中的版本目录不存在时，清掉选择并持久化。</summary>
+        private static void ValidateCurrentVersion()
+        {
+            var name = LauncherState.CurrentVersionName;
+            var mcDir = LauncherState.CurrentMinecraftPath;
+
+            if (string.IsNullOrEmpty(name) || string.IsNullOrEmpty(mcDir)) return;
+
+            bool exists;
+            try { exists = Directory.Exists(Path.Combine(mcDir, "versions", name)); }
+            catch { return; }
+
+            if (exists) return;
+
+            LogService.Warn($"当前版本「{name}」的目录已不存在，自动清除选择");
+
+            LauncherState.CurrentVersionName = null;
+
+            try
+            {
+                var cfg = ConfigService.Load();
+                cfg.ActiveVersionName = "";
+                ConfigService.Save(cfg);
+            }
+            catch { }
         }
 
         private void UpdateAccountDisplay()
@@ -788,6 +819,10 @@ namespace WinUi3_Minecraft_Launcher
 
         private async void LaunchButton_Click(object sender, RoutedEventArgs e)
         {
+            // RC-1：已经有启动流程在跑就直接吞掉后面的点击，
+            // 否则自检弹窗那几秒连点会叠出好几个启动任务。
+            if (_launchCts != null) return;
+
             if (AccountService.Current.Type == AccountType.Microsoft && !ConfigService.Load().ExperimentalMsAuth)
             {
                 await ShowMessageAsync("正版验证已关闭",
@@ -799,6 +834,48 @@ namespace WinUi3_Minecraft_Launcher
             {
                 await ShowMessageAsync("提示", "请先选择版本！");
                 return;
+            }
+
+            // RC-1：启动前自检。目录 / JSON / Java / 内存 / 磁盘一次查完，
+            // 缺什么当场说人话，别等 CmlLib 把英文堆栈甩到用户脸上。
+            var preflight = PreflightService.Check(
+                LauncherState.CurrentMinecraftPath, LauncherState.CurrentVersionName,
+                LauncherState.MaxRamMb, LauncherState.JavaPath);
+
+            if (!preflight.Ok)
+            {
+                var checkDialog = new ContentDialog
+                {
+                    Title = preflight.HasBlocking ? "启动前检查没通过" : "启动前检查有警告",
+                    Content = new TextBlock
+                    {
+                        Text = PreflightService.ToText(preflight),
+                        TextWrapping = TextWrapping.Wrap,
+                        MaxWidth = 560
+                    },
+                    PrimaryButtonText = preflight.HasBlocking ? "去设置" : "仍然启动",
+                    SecondaryButtonText = "打开日志",
+                    CloseButtonText = "取消",
+                    XamlRoot = (this.Content as FrameworkElement)?.XamlRoot
+                };
+
+                var choice = await checkDialog.ShowAsync();
+
+                if (choice == ContentDialogResult.Secondary)
+                {
+                    try { Process.Start(new ProcessStartInfo { FileName = LogService.LogDirectory, UseShellExecute = true }); } catch { }
+                    return;
+                }
+
+                if (choice != ContentDialogResult.Primary) return;
+
+                if (preflight.HasBlocking)
+                {
+                    ContentFrame.Navigate(typeof(Page3));
+                    return;
+                }
+
+                LogService.Warn("用户在自检有警告的情况下选择继续启动");
             }
 
             int requiredJava = GetRequiredJavaMajorVersion(LauncherState.CurrentMinecraftPath, LauncherState.CurrentVersionName);
@@ -908,6 +985,10 @@ namespace WinUi3_Minecraft_Launcher
             {
                 await HideProgressOverlayAsync(120);
 
+                // RC-1：把最新一份 crash-report 的路径直接写进启动器日志
+                LogLatestCrashReport(LauncherState.CurrentMinecraftPath);
+                LogService.Error($"启动失败：{LauncherState.CurrentVersionName} / {ex.Message}", ex);
+
                 if (ex.Message.Contains("Invalid session") || ex.Message.Contains("Invalid token") || ex.Message.Contains("AuthenticationException") || ex.Message.Contains("AccessToken 为空"))
                 {
                     var authDialog = new ContentDialog
@@ -937,6 +1018,30 @@ namespace WinUi3_Minecraft_Launcher
             }
         }
 
+
+        /// <summary>
+        /// 启动失败时把最新一份 crash-report 抬进启动器日志。
+        /// 用户只要发日志，我们就能直接看到真正的报错，不用再问他"crash-reports 里有啥"。
+        /// </summary>
+        private static void LogLatestCrashReport(string? mcDir)
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(mcDir)) return;
+
+                var dir = Path.Combine(mcDir, "crash-reports");
+                if (!Directory.Exists(dir)) return;
+
+                var latest = Directory.GetFiles(dir, "*.txt")
+                    .OrderByDescending(File.GetLastWriteTime)
+                    .FirstOrDefault();
+
+                if (latest == null) return;
+
+                LogService.Warn($"最新崩溃报告：{latest}（{File.GetLastWriteTime(latest):yyyy-MM-dd HH:mm}）");
+            }
+            catch { }
+        }
         /// <summary>
         /// 收进度层：先停一下，再淡出，避免"啪"地一下消失得让人以为崩了。
         /// </summary>

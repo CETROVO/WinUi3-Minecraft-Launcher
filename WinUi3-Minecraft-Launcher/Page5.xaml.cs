@@ -662,6 +662,16 @@ namespace WinUi3_Minecraft_Launcher
                 try { Directory.Delete(targetVersionDir, true); } catch { await ShowDialogAsync("删除失败", "无法删除旧版本，请关闭占用文件的程序。"); return; }
             }
 
+            // RC-1：装之前先看盘，空间不够就别开始——下到一半失败最难受。
+            if (!PreflightService.CheckDiskSpace(mcDir, 3072, out var freeMb))
+            {
+                await ShowDialogAsync("磁盘空间不足",
+                    $"安装这个版本至少要留 3 GB（原版核心 + 库 + 资源 + 加载器）。\n\n" +
+                    $"游戏目录所在盘现在只剩 {freeMb} MB。\n\n" +
+                    "清一下盘再试，或者把 .minecraft 换到空间大一点的盘。");
+                return;
+            }
+
             _isDownloading = true;
             StartDownloadButton.IsEnabled = false;
 

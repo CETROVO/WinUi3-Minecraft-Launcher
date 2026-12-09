@@ -261,6 +261,58 @@ namespace WinUi3_Minecraft_Launcher
         private void OpenLauncherLogs_Click(object sender, RoutedEventArgs e)
             => OpenFolder(LogService.LogDirectory);
 
+        /// <summary>
+        /// 导出诊断包：日志 + 配置（脱敏）+ 实例清单 + 环境信息。
+        /// 用户只要说一句「帮我看看」，把这个 zip 发过来就够了。
+        /// </summary>
+        private async void ExportDiagnostics_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                ExportDiagnosticsButton.IsEnabled = false;
+
+                var zip = DiagnosticsService.Export(LauncherState.CurrentMinecraftPath);
+                LogService.Info($"诊断包已导出：{zip}");
+
+                CleanLogsResultText.Text = $"已导出：\n{zip}";
+                CleanLogsResultText.Visibility = Visibility.Visible;
+
+                await new ContentDialog
+                {
+                    Title = "诊断包已导出",
+                    Content = new TextBlock
+                    {
+                        Text = $"{zip}\n\n已经打开所在文件夹。\n配置里的 token 已打码，可以放心发出去。",
+                        TextWrapping = TextWrapping.Wrap
+                    },
+                    CloseButtonText = "好的",
+                    XamlRoot = this.XamlRoot
+                }.ShowAsync();
+
+                OpenFolder(Path.GetDirectoryName(zip) ?? DiagnosticsService.ExportDirectory);
+            }
+            catch (Exception ex)
+            {
+                LogService.Error("导出诊断包失败", ex);
+
+                await new ContentDialog
+                {
+                    Title = "导出失败",
+                    Content = new TextBlock
+                    {
+                        Text = $"没导出来：{ex.Message}\n\n日志目录：{LogService.LogDirectory}",
+                        TextWrapping = TextWrapping.Wrap
+                    },
+                    CloseButtonText = "关闭",
+                    XamlRoot = this.XamlRoot
+                }.ShowAsync();
+            }
+            finally
+            {
+                ExportDiagnosticsButton.IsEnabled = true;
+            }
+        }
+
         private static string FormatSize(long bytes)
         {
             double size = bytes;
@@ -347,13 +399,20 @@ namespace WinUi3_Minecraft_Launcher
             {
                 BegOverlay.Visibility = Visibility.Visible;
 
+                // 先让布局跑一帧再初始化 WebView2：控件刚从 Collapsed 变 Visible 时
+                // 直接 Ensure 有可能拿不到内核（日志里那个 NullReference 就是它）。
+                await Task.Delay(60);
+
                 await BegWebView.EnsureCoreWebView2Async();
 
+                var core = BegWebView.CoreWebView2;
+                if (core == null)
+                    throw new InvalidOperationException("WebView2 没有初始化成功，可能缺少 WebView2 运行时。");
+
                 // 只留画面：关掉右键菜单、状态栏、开发者工具
-                var settings = BegWebView.CoreWebView2.Settings;
-                settings.AreDefaultContextMenusEnabled = false;
-                settings.IsStatusBarEnabled = false;
-                settings.AreDevToolsEnabled = false;
+                core.Settings.AreDefaultContextMenusEnabled = false;
+                core.Settings.IsStatusBarEnabled = false;
+                core.Settings.AreDevToolsEnabled = false;
 
                 BegWebView.Source = new Uri(BegVideoUrl);
             }
@@ -367,7 +426,9 @@ namespace WinUi3_Minecraft_Launcher
                     Title = "叫你催更~~~",
                     Content = new TextBlock
                     {
-                        Text = "视频加载失败了，可能是网络或者 WebView2 没装好。\n\nBV1eTkxzQEo7",
+                        Text = "视频加载失败了，可能是网络，或者这台机器缺 WebView2 运行时。\n\n" +
+                               "装一下「Microsoft Edge WebView2 Runtime」（微软官网免费），再点一次就行。\n\n" +
+                               "实在不想装，直接去 B 站看：BV1eTkxzQEo7",
                         TextWrapping = TextWrapping.Wrap
                     },
                     CloseButtonText = "关闭",
