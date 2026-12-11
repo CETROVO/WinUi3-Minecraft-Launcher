@@ -35,6 +35,7 @@ namespace WinUi3_Minecraft_Launcher
 
         private const string BmclApi = "https://bmclapi2.bangbang93.com";
 
+
         /// <summary>官方资源 CDN：assets 有几千个，只有它不限流。</summary>
         private const string OfficialAssets = "https://resources.download.minecraft.net";
 
@@ -89,6 +90,7 @@ namespace WinUi3_Minecraft_Launcher
             try
             {
                 var tasks = new List<FileTask>();
+                var indexFailed = false;
 
                 var chain = await ReadVersionChainAsync(mcDir, mcVersion, ct).ConfigureAwait(false);
 
@@ -125,18 +127,39 @@ namespace WinUi3_Minecraft_Launcher
 
                 if (!string.IsNullOrEmpty(chain.AssetIndexId))
                 {
-                    var indexTask = new FileTask
+                    var indexPath = Path.Combine(mcDir, "assets", "indexes", chain.AssetIndexId + ".json");
+
+                    // 🚨 bmclapi 的 /assets/indexes/{id}.json 实测一律 404（它不镜像索引），
+                    // 唯一可靠的是版本 JSON 里给的官方地址。索引拿不到，assets 就整段静默跳过，
+                    // 界面就卡在「正在补全依赖库…」慢慢转 —— 所以这里失败必须说出来，不能吞。
+                    if (!IsIndexUsable(indexPath))
                     {
-                        Url = $"{BmclApi}/assets/indexes/{chain.AssetIndexId}.json",
-                        FallbackUrl = chain.AssetIndexUrl ?? "",
-                        Path = Path.Combine(mcDir, "assets", "indexes", chain.AssetIndexId + ".json"),
-                        Size = 0
-                    };
+                        // 同一个 assetIndex id 的内容是固定的（1.20.1 用的就是 id "5"），
+                        // 本地留一份，换实例、重装、开新目录都不用再去磨官方那个慢索引。
+                        var ok = TryRestoreIndexFromCache(chain.AssetIndexId!, indexPath);
 
-                    // 索引只有几百 KB，不需要汇报进总进度，丢个空回调就行
-                    await DownloadOneAsync(indexTask, _ => { }, ct).ConfigureAwait(false);
+                        if (!ok)
+                        {
+                            var indexUrls = new List<string>();
+                            if (!string.IsNullOrWhiteSpace(chain.AssetIndexUrl)) indexUrls.Add(chain.AssetIndexUrl!);
+                            indexUrls.Add($"{BmclApi}/assets/indexes/{chain.AssetIndexId}.json");
 
-                    CollectAssets(mcDir, indexTask.Path, tasks);
+                            ok = await TryFetchIndexAsync(indexUrls, indexPath, ct).ConfigureAwait(false);
+                        }
+                        if (!ok)
+                        {
+                            indexFailed = true;
+                            LogService.Warn($"[索引] {chain.AssetIndexId} 所有源都失败，assets 改由安装器补全");
+                            progress?.Report(new PrefetchProgress { Status = "资源索引下载失败，资源文件改由安装器补全…" });
+                        }
+                        else
+                        {
+                            SaveIndexToCache(chain.AssetIndexId!, indexPath);
+                        }
+                    }
+
+                    if (IsIndexUsable(indexPath))
+                        CollectAssets(mcDir, indexPath, tasks);
                 }
 
                 // 已存在的直接剔掉，避免白跑一次探测
@@ -241,7 +264,9 @@ namespace WinUi3_Minecraft_Launcher
 
                 progress?.Report(new PrefetchProgress
                 {
-                    Status = failed[0] > 0 ? "核心文件已就绪（部分交给安装器补全）" : "核心文件已就绪",
+                    Status = indexFailed
+                        ? "核心文件已就绪（资源索引未取到，资源文件由安装器补全）"
+                        : failed[0] > 0 ? "核心文件已就绪（部分交给安装器补全）" : "核心文件已就绪",
                     Done = tasks.Count,
                     Total = tasks.Count,
                     DownloadedBytes = bytes[0],
@@ -443,7 +468,9 @@ namespace WinUi3_Minecraft_Launcher
                     {
                         Kind = "asset",
                         Url = $"{OfficialAssets}/{prefix}/{hash}",
-                        // 官方 CDN 国内偶尔抽风，单文件失败就换 bmclapi 同一个 object（支持 Range，且 assets 不在短时配额里）
+                        // 官方 CDN 国内偶尔抽风，单文件失败就换 bmclapi 同一个 object。
+                        // 实测只有这两个源可靠：bmclapi.178965 的 /download/{hash} 对 assets
+                        // 会返回 200 但内容截断（626032 只给 540672），比失败更坏，所以不用它。
                         FallbackUrl = $"{BmclApi}/assets/{prefix}/{hash}",
                         Path = Path.Combine(mcDir, "assets", "objects", prefix, hash),
                         Size = size
@@ -454,6 +481,88 @@ namespace WinUi3_Minecraft_Launcher
             {
                 LogService.Warn($"解析资源索引失败：{ex.Message}");
             }
+        }
+
+        /// <summary>索引文件能用吗：存在、是合法 JSON、有非空 objects。</summary>
+        private static bool IsIndexUsable(string path)
+        {
+            try
+            {
+                if (!File.Exists(path)) return false;
+
+                using var doc = JsonDocument.Parse(File.ReadAllText(path));
+                return doc.RootElement.TryGetProperty("objects", out var objects)
+                       && objects.ValueKind == JsonValueKind.Object
+                       && objects.EnumerateObject().Any();
+            }
+            catch { return false; }
+        }
+
+        /// <summary>索引缓存目录：系统盘\WML\Cache\asset-indexes。</summary>
+        private static string IndexCacheDir => Path.Combine(AppPaths.Root, "Cache", "asset-indexes");
+
+        private static bool TryRestoreIndexFromCache(string id, string indexPath)
+        {
+            try
+            {
+                var cache = Path.Combine(IndexCacheDir, id + ".json");
+                if (!IsIndexUsable(cache)) return false;
+
+                Directory.CreateDirectory(Path.GetDirectoryName(indexPath)!);
+                File.Copy(cache, indexPath, true);
+                LogService.Info($"[索引] {id} 命中本地缓存");
+                return true;
+            }
+            catch { return false; }
+        }
+
+        private static void SaveIndexToCache(string id, string indexPath)
+        {
+            try
+            {
+                Directory.CreateDirectory(IndexCacheDir);
+                File.Copy(indexPath, Path.Combine(IndexCacheDir, id + ".json"), true);
+            }
+            catch { }
+        }
+
+        /// <summary>依次尝试索引地址，第一个解析成功的写盘。</summary>
+        private static async Task<bool> TryFetchIndexAsync(IReadOnlyList<string> urls, string indexPath, CancellationToken ct)
+        {
+            foreach (var url in urls)
+            {
+                ct.ThrowIfCancellationRequested();
+
+                try
+                {
+                    var text = await MultiThreadDownloader.GetStringAsync(url, ct).ConfigureAwait(false);
+                    if (string.IsNullOrWhiteSpace(text) || text.Length < 64) continue;
+
+                    using var doc = JsonDocument.Parse(text);
+                    if (!doc.RootElement.TryGetProperty("objects", out var objects)
+                        || objects.ValueKind != JsonValueKind.Object
+                        || !objects.EnumerateObject().Any())
+                        continue;
+
+                    Directory.CreateDirectory(Path.GetDirectoryName(indexPath)!);
+                    await File.WriteAllTextAsync(indexPath, text, ct).ConfigureAwait(false);
+                    LogService.Info($"[索引] {Path.GetFileName(indexPath)} 来自 {HostOf(url)}");
+                    return true;
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+                catch (Exception ex)
+                {
+                    LogService.Warn($"[索引] {HostOf(url)} 失败：{ex.Message}");
+                }
+            }
+
+            return false;
+        }
+
+        private static string HostOf(string url)
+        {
+            try { return new Uri(url).Host; }
+            catch { return url; }
         }
 
         // ================= 下载 =================
@@ -498,11 +607,18 @@ namespace WinUi3_Minecraft_Launcher
                 if (!string.IsNullOrWhiteSpace(task.FallbackUrl)) urls.Add(task.FallbackUrl);
                 urls.AddRange(task.ExtraUrls);
 
+                // assets 平均几百 KB，整段单连接拉就是「一条连接的速度」；
+                // 给大一点的 asset 也切几段，靠连接数把官方 CDN 的单连接限速绕过去。
+                var segThreshold = task.Kind == "asset" ? 256L * 1024 : 4L * 1024 * 1024;
+                var segTarget = task.Kind == "asset" ? 128L * 1024 : 1024L * 1024;
+                var segMax = task.Kind == "asset" ? 4 : 32;
+
                 try
                 {
                     // 大文件（client.jar）会先测速挑最快的源，小文件按顺序试
                     // rank 传 true：只有 >=8MB 的大文件才会真去测速，小的直接按顺序试
-                    await MirrorDownloader.DownloadAsync(urls, task.Path, task.Size, perFile, true, ct).ConfigureAwait(false);
+                    await MirrorDownloader.DownloadAsync(urls, task.Path, task.Size, perFile, true, ct,
+                        segThreshold, segTarget, segMax).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException ex) when (ct.IsCancellationRequested) { throw; }
 

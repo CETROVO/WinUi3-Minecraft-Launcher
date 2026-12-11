@@ -1,5 +1,6 @@
-﻿using System;
+﻿﻿using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -29,6 +30,53 @@ namespace WinUi3_Minecraft_Launcher
 
         public static string GetClientJarPath(string mcDir, string mcVersion)
             => Path.Combine(GetVersionDir(mcDir, mcVersion), mcVersion + ".jar");
+
+        /// <summary>
+        /// 依赖标记文件名。
+        /// 🚨 装 Fabric / Forge 时我们会把原版 JSON（和需要的 jar）准备到 versions\&lt;原版&gt;，
+        /// 那是「父版本依赖」，不是玩家要玩的实例。以前它和真实实例混在一个列表里，
+        /// 用户装完 Fabric 就多出一个莫名其妙的原版。用这个标记把两者分开。
+        /// </summary>
+        public const string DependencyMarkerFileName = ".wml-dependency";
+
+        public static bool IsDependencyDir(string versionDir)
+        {
+            try { return File.Exists(Path.Combine(versionDir, DependencyMarkerFileName)); }
+            catch { return false; }
+        }
+
+        public static bool IsDependencyOnly(string mcDir, string mcVersion)
+            => IsDependencyDir(GetVersionDir(mcDir, mcVersion));
+
+        /// <summary>标记成「只作为父版本依赖」，版本列表里不再显示。</summary>
+        public static void MarkAsDependency(string mcDir, string mcVersion)
+        {
+            try
+            {
+                var dir = GetVersionDir(mcDir, mcVersion);
+                Directory.CreateDirectory(dir);
+
+                File.WriteAllText(Path.Combine(dir, DependencyMarkerFileName),
+                    "这个原版仅作为加载器实例的父版本依赖（inheritsFrom），不是玩家单独安装的实例。\n" +
+                    "启动器不会把它列进版本/实例列表。\n" +
+                    "删掉它会导致依赖它的 Fabric / Forge 等实例无法启动。\n");
+            }
+            catch (Exception ex)
+            {
+                LogService.Warn($"写依赖标记失败 {mcVersion}：{ex.Message}");
+            }
+        }
+
+        /// <summary>用户主动安装了这个原版，它就不再是纯依赖了。</summary>
+        public static void ClearDependencyMark(string mcDir, string mcVersion)
+        {
+            try
+            {
+                var marker = Path.Combine(GetVersionDir(mcDir, mcVersion), DependencyMarkerFileName);
+                if (File.Exists(marker)) File.Delete(marker);
+            }
+            catch { }
+        }
 
         public static bool HasVersionJson(string mcDir, string mcVersion)
         {
@@ -84,6 +132,123 @@ namespace WinUi3_Minecraft_Launcher
 
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         private static extern bool CreateHardLink(string lpFileName, string lpExistingFileName, IntPtr lpSecurityAttributes);
+
+        /// <summary>
+        /// 父版本统一放在启动器自己的 .minecraft（AppPaths.DefaultMinecraftDir），
+        /// 再以「目录联接（junction）」挂到玩家实际使用的 .minecraft\versions 下。
+        ///
+        /// 这样不管玩家把 .minecraft 选在哪个盘，原版文件都只在 WML 目录里存一份：
+        /// - 同一个目录直接用；
+        /// - 不同目录优先建 junction（跨盘零拷贝，CmlLib 读取时透明跟随）；
+        /// - junction 建不了（权限/文件系统不支持）再逐文件硬链接，同卷也不占空间；
+        /// - 最后才退回复制。
+        /// </summary>
+        public static bool ExposeParentVersion(string targetMcDir, string parentVersion)
+        {
+            try
+            {
+                var realDir = GetVersionDir(AppPaths.DefaultMinecraftDir, parentVersion);
+                if (!Directory.Exists(realDir)) return false;
+
+                if (SameDir(targetMcDir, AppPaths.DefaultMinecraftDir)) return true;
+
+                var linkPath = GetVersionDir(targetMcDir, parentVersion);
+                Directory.CreateDirectory(Path.GetDirectoryName(linkPath)!);
+
+                // 已经有了（旧数据或上次建的联接）就不再动
+                if (Directory.Exists(linkPath)) return true;
+
+                if (TryCreateJunction(linkPath, realDir))
+                {
+                    LogService.Info($"[依赖] {parentVersion} 以目录联接指向 {realDir}");
+                    return true;
+                }
+
+                Directory.CreateDirectory(linkPath);
+
+                foreach (var file in Directory.GetFiles(realDir, "*", SearchOption.AllDirectories))
+                {
+                    var rel = Path.GetRelativePath(realDir, file);
+                    var dst = Path.Combine(linkPath, rel);
+                    Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
+
+                    if (File.Exists(dst)) continue;
+                    if (!CreateHardLink(dst, file, IntPtr.Zero))
+                        File.Copy(file, dst, false);
+                }
+
+                LogService.Info($"[依赖] {parentVersion} 以硬链接映射到 {linkPath}");
+                return true;
+            }
+            catch (Exception ex)
+            {
+                LogService.Warn($"[依赖] 暴露父版本 {parentVersion} 失败：{ex.Message}");
+                return false;
+            }
+        }
+
+        /// <summary>安全删除：只删联接本身，绝不递归删到目标目录里去。</summary>
+        public static void RemoveParentLink(string targetMcDir, string parentVersion)
+        {
+            try
+            {
+                if (SameDir(targetMcDir, AppPaths.DefaultMinecraftDir)) return;
+
+                var linkPath = GetVersionDir(targetMcDir, parentVersion);
+                if (!Directory.Exists(linkPath)) return;
+
+                var attrs = File.GetAttributes(linkPath);
+                if ((attrs & FileAttributes.ReparsePoint) != 0)
+                {
+                    Directory.Delete(linkPath, false);   // 只删联接
+                    LogService.Info($"[依赖] 已移除目录联接 {linkPath}");
+                }
+            }
+            catch (Exception ex)
+            {
+                LogService.Warn($"[依赖] 移除目录联接 {parentVersion} 失败：{ex.Message}");
+            }
+        }
+
+        private static bool TryCreateJunction(string linkPath, string targetDir)
+        {
+            try
+            {
+                var psi = new ProcessStartInfo
+                {
+                    FileName = "cmd.exe",
+                    Arguments = $"/c mklink /J \"{linkPath}\" \"{targetDir}\"",
+                    CreateNoWindow = true,
+                    UseShellExecute = false,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true
+                };
+
+                using var p = Process.Start(psi);
+                if (p == null) return false;
+
+                if (!p.WaitForExit(8000))
+                {
+                    try { p.Kill(); } catch { }
+                    return false;
+                }
+
+                return p.ExitCode == 0 && Directory.Exists(linkPath);
+            }
+            catch { return false; }
+        }
+
+        private static bool SameDir(string a, string b)
+        {
+            try
+            {
+                return string.Equals(
+                    Path.GetFullPath(a).TrimEnd(Path.DirectorySeparatorChar),
+                    Path.GetFullPath(b).TrimEnd(Path.DirectorySeparatorChar),
+                    StringComparison.OrdinalIgnoreCase);
+            }
+            catch { return false; }
+        }
 
         /// <summary>client.jar 正常都是 10MB 起步；太小的多半是下载中断留下的残file。</summary>
         public static bool HasClientJar(string mcDir, string mcVersion)

@@ -35,9 +35,6 @@ namespace WinUi3_Minecraft_Launcher
         /// </summary>
         public const int MaxSegments = 32;
 
-        /// <summary>每段的目标大小，20MB 的 jar 会切成 20 段。</summary>
-        private const long TargetSegmentSize = 1L * 1024 * 1024;
-
         /// <summary>容易限流的 host 给少一点并发，其余放开。</summary>
         private const int ThrottledHostConnections = 6;
 
@@ -103,12 +100,15 @@ namespace WinUi3_Minecraft_Launcher
         /// </summary>
         public static async Task DownloadAsync(
             string url, string destPath, long knownSize,
-            Action<long, long>? onProgress, CancellationToken ct = default)
+            Action<long, long>? onProgress, CancellationToken ct = default,
+            long segmentThreshold = SegmentThreshold,
+            long targetSegmentSize = 1024L * 1024,
+            int maxSegments = MaxSegments)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(destPath)!);
 
             // 已知是小文件：别浪费一次 Range 探测
-            if (knownSize > 0 && knownSize < SegmentThreshold)
+            if (knownSize > 0 && knownSize < segmentThreshold)
             {
                 await DownloadSingleAsync(url, destPath, knownSize, onProgress, ct).ConfigureAwait(false);
                 return;
@@ -119,14 +119,14 @@ namespace WinUi3_Minecraft_Launcher
             if (!string.Equals(finalUrl, url, StringComparison.OrdinalIgnoreCase))
                 LogService.Info($"[重定向] {HostOf(url)} → {HostOf(finalUrl)}");
 
-            if (!supportsRange || total < SegmentThreshold)
+            if (!supportsRange || total < segmentThreshold)
             {
                 await DownloadSingleAsync(finalUrl, destPath, total > 0 ? total : knownSize, onProgress, ct).ConfigureAwait(false);
                 return;
             }
 
             // 用真实地址分段：省掉每段的 302，host 闸门也按真正的 CDN 判定（能给 32 条）
-            await DownloadSegmentedAsync(new[] { finalUrl }, destPath, total, onProgress, ct).ConfigureAwait(false);
+            await DownloadSegmentedAsync(new[] { finalUrl }, destPath, total, onProgress, ct, targetSegmentSize, maxSegments).ConfigureAwait(false);
         }
 
         /// <summary>
@@ -136,13 +136,16 @@ namespace WinUi3_Minecraft_Launcher
         /// </summary>
         public static async Task DownloadMultiAsync(
             IReadOnlyList<string> urls, string destPath, long knownSize,
-            Action<long, long>? onProgress, CancellationToken ct = default)
+            Action<long, long>? onProgress, CancellationToken ct = default,
+            long segmentThreshold = SegmentThreshold,
+            long targetSegmentSize = 1024L * 1024,
+            int maxSegments = MaxSegments)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(destPath)!);
 
             if (urls.Count <= 1)
             {
-                await DownloadAsync(urls[0], destPath, knownSize, onProgress, ct).ConfigureAwait(false);
+                await DownloadAsync(urls[0], destPath, knownSize, onProgress, ct, segmentThreshold, targetSegmentSize, maxSegments).ConfigureAwait(false);
                 return;
             }
 
@@ -156,9 +159,9 @@ namespace WinUi3_Minecraft_Launcher
 
             var total = probes.Select(p => p.probe.total).Where(t => t > 0).DefaultIfEmpty(knownSize).Max();
 
-            if (total <= 0 || total < SegmentThreshold)
+            if (total <= 0 || total < segmentThreshold)
             {
-                await DownloadAsync(urls[0], destPath, knownSize, onProgress, ct).ConfigureAwait(false);
+                await DownloadAsync(urls[0], destPath, knownSize, onProgress, ct, segmentThreshold, targetSegmentSize, maxSegments).ConfigureAwait(false);
                 return;
             }
 
@@ -171,13 +174,13 @@ namespace WinUi3_Minecraft_Launcher
 
             if (sources.Count == 0)
             {
-                await DownloadAsync(urls[0], destPath, knownSize, onProgress, ct).ConfigureAwait(false);
+                await DownloadAsync(urls[0], destPath, knownSize, onProgress, ct, segmentThreshold, targetSegmentSize, maxSegments).ConfigureAwait(false);
                 return;
             }
 
             LogService.Info($"[分段] {HostOf(urls[0])} 共 {total / 1024 / 1024} MB，使用 {sources.Count} 个源：{string.Join(" / ", sources.Select(HostOf))}");
 
-            await DownloadSegmentedAsync(sources, destPath, total, onProgress, ct).ConfigureAwait(false);
+            await DownloadSegmentedAsync(sources, destPath, total, onProgress, ct, targetSegmentSize, maxSegments).ConfigureAwait(false);
         }
 
         /// <summary>
@@ -499,7 +502,8 @@ namespace WinUi3_Minecraft_Launcher
         /// 带宽才是真的叠加。
         /// </summary>
         private static async Task DownloadSegmentedAsync(
-            IReadOnlyList<string> urls, string destPath, long total, Action<long, long>? onProgress, CancellationToken ct)
+            IReadOnlyList<string> urls, string destPath, long total, Action<long, long>? onProgress, CancellationToken ct,
+            long targetSegmentSize = 1024L * 1024, int maxSegments = MaxSegments)
         {
             var tmp = destPath + ".part";
 
@@ -510,7 +514,9 @@ namespace WinUi3_Minecraft_Launcher
             using var segCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
 
             // 按 4MB 一段切，20MB 的文件就是 5 段 → 5 条连接同时拉
-            var segments = (int)Math.Clamp((total + TargetSegmentSize - 1) / TargetSegmentSize, 2, MaxSegments);
+            // 每段至少 32KB，否则切得太碎，请求开销比数据还多
+            targetSegmentSize = Math.Max(32 * 1024, targetSegmentSize);
+            var segments = (int)Math.Clamp((total + targetSegmentSize - 1) / targetSegmentSize, 2, Math.Max(2, maxSegments));
             var segmentSize = total / segments;
             var received = new long[1];
             var lastReport = new long[1];
@@ -612,7 +618,7 @@ namespace WinUi3_Minecraft_Launcher
                 var throttled = false;
 
                 // 单个段最多磨 90 秒。超时抛的 TaskCanceledException 不是用户取消，
-                // 会落进下面的 catch，offset 已经在文件里，下一轮从断点接着拉。
+                 // 会落进下面的 catch，offset 已经在文件里，下一轮从断点接着拉。
                 using var segTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
                 using var link = CancellationTokenSource.CreateLinkedTokenSource(ct, segTimeout.Token);
 

@@ -4,6 +4,7 @@ using Windows.UI.ViewManagement;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.UI.Xaml.Media.Animation;
@@ -115,6 +116,13 @@ namespace WinUi3_Minecraft_Launcher
             this.Closed += (s, e) =>
             {
                 _isClosed = true;
+
+                try
+                {
+                    _autoSaveTimer?.Stop();
+                    _autoSaveTimer = null;
+                }
+                catch { }
                 if (_appWindow != null)
                 {
                     var state = new AppState
@@ -150,6 +158,8 @@ namespace WinUi3_Minecraft_Launcher
 
             LoadConfigIntoState();
             LogService.Info($"配置载入：Java={LauncherState.JavaPath ?? "(自动检测)"} · 内存={LauncherState.MaxRamMb}MB · 当前版本={LauncherState.CurrentVersionName ?? "(未选)"} · 目录={LauncherState.CurrentMinecraftPath ?? "(未选)"}");
+
+            StartAutoSaveTimer();
             UpdateVersionDisplay();
             ApplyAppTheme();
             HookSystemThemeWatcher();
@@ -173,7 +183,7 @@ namespace WinUi3_Minecraft_Launcher
             UpdateAccountDisplay();
             _ = LoadAvatarAsync();
             ContentFrame.Navigated += ContentFrame_Navigated;
-            _ = TrySilentMsaRefreshAsync();
+            _authWarmupTask = TrySilentMsaRefreshAsync();
             ContentFrame.Navigate(typeof(Page1));
 
             // 🚨 首次启动：先弹 EULA，不同意就直接退出
@@ -205,6 +215,62 @@ namespace WinUi3_Minecraft_Launcher
                 _msaRefreshToken = cfg.AccountRefreshToken;
             }
             catch { }
+        }
+
+        /// <summary>启动自动保存。每次 tick 只写主窗口自己掌握的状态，不覆盖设置页刚存的东西。</summary>
+        private void StartAutoSaveTimer()
+        {
+            if (_autoSaveTimer != null) return;
+
+            _autoSaveTimer = new Microsoft.UI.Xaml.DispatcherTimer
+            {
+                Interval = TimeSpan.FromMinutes(5)
+            };
+            _autoSaveTimer.Tick += (s, e) => AutoSaveNow();
+            _autoSaveTimer.Start();
+
+            LogService.Info("自动保存已启用：每 5 分钟写一次配置（账户 + 当前版本）");
+        }
+
+        private void AutoSaveNow()
+        {
+            try
+            {
+                // 先读盘上最新的一份，只覆盖我们负责的字段
+                var cfg = ConfigService.Load();
+
+                cfg.AccountType = AccountService.Current.Type;
+                cfg.AccountUsername = AccountService.Current.Username;
+                cfg.AccountUuid = AccountService.Current.Uuid;
+                cfg.AccountAccessToken = AccountService.Current.AccessToken;
+                cfg.AccountAuthServerUrl = AccountService.Current.AuthServerUrl;
+                cfg.AccountRefreshToken = _msaRefreshToken;
+
+                if (!string.IsNullOrWhiteSpace(LauncherState.CurrentVersionName))
+                {
+                    cfg.ActiveVersionName = LauncherState.CurrentVersionName;
+                    cfg.ActiveFolderPath = LauncherState.CurrentMinecraftPath ?? cfg.ActiveFolderPath;
+                }
+
+                ConfigService.Save(cfg);
+
+                if (_appWindow != null)
+                {
+                    ConfigService.SaveState(new AppState
+                    {
+                        WindowWidth = _appWindow.Size.Width,
+                        WindowHeight = _appWindow.Size.Height,
+                        WindowX = _appWindow.Position.X,
+                        WindowY = _appWindow.Position.Y
+                    });
+                }
+
+                LogService.Info("自动保存完成");
+            }
+            catch (Exception ex)
+            {
+                LogService.Warn($"自动保存失败：{ex.Message}");
+            }
         }
 
         public void SaveAccountConfig()
@@ -271,16 +337,34 @@ namespace WinUi3_Minecraft_Launcher
         private string _msaRefreshToken = "";
 
         /// <summary>
-        /// 启动时静默续登。失败就保持现状，用户下次点账户图标可以手动重登。
+        /// 启动时那次正版令牌预热的句柄。
+        /// 启动器一打开就在后台换令牌，点「启动游戏」时只需要等它收尾，
+        /// 不用在启动流程里现场等微软的几个来回。
+        /// </summary>
+        private Task? _authWarmupTask;
+
+        /// <summary>每 5 分钟把账户与当前版本写回配置，崩溃也不至于停留在很久以前的配置。</summary>
+        private Microsoft.UI.Xaml.DispatcherTimer? _autoSaveTimer;
+
+        /// <summary>
+        /// 启动时静默续登：refresh_token → MSA → XBL → XSTS → Minecraft，全程后台跑。
+        /// 失败就保持现状并记日志，用户下次点账户图标可以手动重登。
         /// </summary>
         private async Task TrySilentMsaRefreshAsync()
         {
             if (AccountService.Current.Type != AccountType.Microsoft) return;
             if (string.IsNullOrWhiteSpace(_msaRefreshToken)) return;
 
+            var started = Environment.TickCount64;
+
             try
             {
-                var r = await MicrosoftAuthService.RefreshAsync(_msaRefreshToken, _ => { });
+                // 微软那边一串请求偶尔会卡住，20 秒还不回来就当失败，别让任务永远挂着
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+
+                LogService.Info("[MSAuth] 启动预热：开始用 refresh_token 换新令牌");
+
+                var r = await MicrosoftAuthService.RefreshAsync(_msaRefreshToken, m => LogService.Info(m), cts.Token);
 
                 if (!string.IsNullOrWhiteSpace(r.RefreshToken)) _msaRefreshToken = r.RefreshToken;
 
@@ -289,12 +373,43 @@ namespace WinUi3_Minecraft_Launcher
                 AccountService.Current.AccessToken = r.AccessToken;
                 AccountService.Current.AuthServerUrl = "";
 
+                // 微软会轮换 refresh_token：换到手立刻落盘，别等退出时才存，
+                // 半路崩了旧的 token 就废了，用户得重新登录。
                 SaveAccountConfig();
+
+                LogService.Info($"[MSAuth] 启动预热完成（{Environment.TickCount64 - started}ms）：{r.Username}");
             }
-            catch
+            catch (OperationCanceledException)
             {
-                // 续登失败就静默留在旧状态，点启动时还有一次机会
+                LogService.Warn("[MSAuth] 启动预热超时（20s），继续用旧令牌");
             }
+            catch (InvalidOperationException ex)
+            {
+                // invalid_grant：refresh_token 彻底失效，只能手动重登
+                LogService.Warn($"[MSAuth] 启动预热失败，需要重新登录：{ex.Message}");
+            }
+            catch (Exception ex)
+            {
+                LogService.Warn($"[MSAuth] 启动预热失败（保持旧状态）：{ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// 启动游戏前给预热留一点收尾时间。
+        /// 正常情况早跑完了，这里几乎不花时间；真没跑完也不硬等。
+        /// </summary>
+        private async Task WaitAuthWarmupAsync(int maxMs)
+        {
+            var task = _authWarmupTask;
+            if (task == null || task.IsCompleted) return;
+
+            try
+            {
+                var finished = await Task.WhenAny(task, Task.Delay(maxMs)).ConfigureAwait(true);
+                if (finished != task)
+                    LogService.Info($"[MSAuth] 令牌预热仍未完成，先继续启动（已等 {maxMs}ms）");
+            }
+            catch { }
         }
 
         // 头像缓存目录：系统盘\WML\UserPic，一个账号一张 png
@@ -823,6 +938,9 @@ namespace WinUi3_Minecraft_Launcher
             // 否则自检弹窗那几秒连点会叠出好几个启动任务。
             if (_launchCts != null) return;
 
+            // 正版令牌从打开启动器起就在后台换，这里只等它收尾（最多 3 秒）
+            await WaitAuthWarmupAsync(3000);
+
             if (AccountService.Current.Type == AccountType.Microsoft && !ConfigService.Load().ExperimentalMsAuth)
             {
                 await ShowMessageAsync("正版验证已关闭",
@@ -1149,9 +1267,39 @@ namespace WinUi3_Minecraft_Launcher
 
         private void CancelLaunch_Click(object sender, RoutedEventArgs e) { CancelLaunchButton.IsEnabled = false; ProgressTitleText.Text = "正在取消..."; _launchCts?.Cancel(); }
 
-        private void SettingsButton_Click(object sender, RoutedEventArgs e)
+        /// <summary>标题栏「公告」：镜像源可靠性说明。单独一个入口，不挤在主页里。</summary>
+        private async void AnnouncementButton_Click(object sender, RoutedEventArgs e)
         {
-            ContentFrame.Navigate(typeof(Page3));
+            var doc = new RichTextBlock { TextWrapping = TextWrapping.Wrap, LineHeight = 22 };
+
+            var para = new Paragraph();
+
+            void Add(string text, bool bold = false, bool mono = false)
+            {
+                var run = new Run { Text = text };
+                if (bold) run.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+                if (mono) run.FontFamily = new FontFamily("Consolas");
+                para.Inlines.Add(run);
+            }
+
+            Add("经本启动器严格实测，");
+            Add("bmclapi.178965.xyz", bold: true, mono: true);
+            Add(" 在处理 Assets 请求时，存在返回 HTTP 200 但");
+            Add("文件内容被截断（数据不完整）", bold: true);
+            Add("的严重缺陷。为保证游戏文件安全，本启动器已永久禁用该源，且该镜像源已进入永久黑名单。");
+
+            doc.Blocks.Add(para);
+
+            var dialog = new ContentDialog
+            {
+                Title = "关于镜像源可靠性的说明",
+                Content = doc,
+                CloseButtonText = "知道了",
+                DefaultButton = ContentDialogButton.Close,
+                XamlRoot = (this.Content as FrameworkElement)?.XamlRoot
+            };
+
+            try { await dialog.ShowAsync(); } catch { }
         }
 
         /// <summary>左侧「实例管理」：换加载器专用页。</summary>

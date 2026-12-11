@@ -369,13 +369,18 @@ namespace WinUi3_Minecraft_Launcher
             }
         }
 
+        /// <summary>配置写盘的互斥锁：定时自动保存和各页面保存可能同时触发。</summary>
+        private static readonly object SaveGate = new();
+
         public static void Save(AppConfig config)
         {
-            try
+            lock (SaveGate)
             {
-                Directory.CreateDirectory(ConfigDir);
+                try
+                {
+                    Directory.CreateDirectory(ConfigDir);
 
-                var lines = new List<string>
+                    var lines = new List<string>
                 {
                     "[Launcher]",
                     $"LauncherSystemUpdate={(config.LauncherSystemUpdate == 1 ? ":1" : ":2")}",
@@ -431,9 +436,13 @@ namespace WinUi3_Minecraft_Launcher
                     $"AccountRefreshToken={config.AccountRefreshToken}"
                 };
 
-                File.WriteAllLines(ConfigPath, lines);
+                    // 原子写：先落临时文件再整体替换，写到一半崩溃也不会留下半截配置
+                    var tmp = ConfigPath + ".tmp";
+                    File.WriteAllLines(tmp, lines);
+                    File.Move(tmp, ConfigPath, true);
+                }
+                catch { }
             }
-            catch { }
         }
 
         public static AppState LoadState()
@@ -458,18 +467,24 @@ namespace WinUi3_Minecraft_Launcher
 
         public static void SaveState(AppState state)
         {
-            try
+            lock (SaveGate)
             {
-                Directory.CreateDirectory(ConfigDir);
+                try
+                {
+                    Directory.CreateDirectory(ConfigDir);
 
-                // 🚨 窗口位置不再持久化
-                state.WindowX = 0;
-                state.WindowY = 0;
+                    // 🚨 窗口位置不再持久化
+                    state.WindowX = 0;
+                    state.WindowY = 0;
 
-                var json = JsonSerializer.Serialize(state, JsonOpts);
-                File.WriteAllText(StatePath, json);
+                    var json = JsonSerializer.Serialize(state, JsonOpts);
+
+                    var tmp = StatePath + ".tmp";
+                    File.WriteAllText(tmp, json);
+                    File.Move(tmp, StatePath, true);
+                }
+                catch { }
             }
-            catch { }
         }
     }
 }

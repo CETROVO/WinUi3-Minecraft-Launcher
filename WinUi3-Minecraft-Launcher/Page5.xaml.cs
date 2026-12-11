@@ -706,10 +706,19 @@ namespace WinUi3_Minecraft_Launcher
                     // 装加载器：只准备原版 JSON（安装器要读 jar 的再下 client.jar），
                     // 不再先完整装一份原版实例；库和资源由 CmlLib 顺着 inheritsFrom 补齐
                     UpdateDownloadUI("正在准备原版核心...", "", 5);
+
+                    // 父版本统一落在启动器自己的 .minecraft 里，不管玩家把 .minecraft 选在哪个盘。
+                    var depDir = AppPaths.DefaultMinecraftDir;
+
                     await VanillaCoreService.EnsureCoreAsync(
-                        mcDir, _mcVersion, LoaderNeedsVanillaJar(_selectedLoaderName),
+                        depDir, _mcVersion, LoaderNeedsVanillaJar(_selectedLoaderName),
                         new ActionProgress<string>(text => UpdateDownloadUI(null, text, -1)),
                         DownloadCenter.Token);
+
+                    // 父版本已经集中在 WML 自己的 .minecraft 里，不再隐藏，
+                    // 只需要在玩家实际用的 .minecraft 下建一条联接，让 CmlLib 找得到。
+                    if (!string.Equals(_mcVersion, targetName, StringComparison.OrdinalIgnoreCase))
+                        VanillaCoreService.ExposeParentVersion(mcDir, _mcVersion);
 
                     // 并发预取原版核心文件（含 client.jar），后面 InstallAsync 只做校验
                     await PrefetchCoreAsync(mcDir, _mcVersion);
@@ -718,6 +727,9 @@ namespace WinUi3_Minecraft_Launcher
 
                 if (_selectedLoaderName == "原版" && _mcVersion != targetName)
                 {
+                    // 用户主动装的这个是真实例，别让它背着「依赖」标记
+                    VanillaCoreService.ClearDependencyMark(mcDir, _mcVersion);
+
                     UpdateDownloadUI("正在修改版本名称...", "", 60);
                     RenameVersionFolder(mcDir, _mcVersion, targetName);
                 }
@@ -1153,14 +1165,24 @@ namespace WinUi3_Minecraft_Launcher
                 {
                     UpdateDownloadUI("正在补全原版核心…", "", 10);
                     await InstallAsyncCompat(launcher, baseVersion);
+
+                    // 退回纯原版 = 这版本重新变回用户要玩的实例
+                    VanillaCoreService.ClearDependencyMark(mcDir, baseVersion);
                 }
                 else
                 {
                     UpdateDownloadUI("正在准备原版核心…", "", 10);
+
+                    var depDir = AppPaths.DefaultMinecraftDir;
+
                     await VanillaCoreService.EnsureCoreAsync(
-                        mcDir, baseVersion, LoaderNeedsVanillaJar(_selectedLoaderName),
+                        depDir, baseVersion, LoaderNeedsVanillaJar(_selectedLoaderName),
                         new ActionProgress<string>(text => UpdateDownloadUI(null, text, -1)),
                         DownloadCenter.Token);
+
+                    // 换加载器时准备的原版同样集中存放在 WML 目录，同样只建联接
+                    if (!string.Equals(baseVersion, name, StringComparison.OrdinalIgnoreCase))
+                        VanillaCoreService.ExposeParentVersion(mcDir, baseVersion);
                 }
                 DownloadCenter.ThrowIfCancelled();
 

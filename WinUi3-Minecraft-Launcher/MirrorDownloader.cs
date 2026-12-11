@@ -43,7 +43,10 @@ namespace WinUi3_Minecraft_Launcher
         /// </summary>
         public static async Task DownloadAsync(
             IReadOnlyList<string> urls, string destPath, long knownSize,
-            Action<long, long>? onProgress, bool rank = true, CancellationToken ct = default)
+            Action<long, long>? onProgress, bool rank = true, CancellationToken ct = default,
+            long segmentThreshold = MultiThreadDownloader.SegmentThreshold,
+            long targetSegmentSize = 1024L * 1024,
+            int maxSegments = MultiThreadDownloader.MaxSegments)
         {
             var candidates = urls
                 .Where(u => !string.IsNullOrWhiteSpace(u))
@@ -59,7 +62,8 @@ namespace WinUi3_Minecraft_Launcher
 
             try
             {
-                await DownloadCoreAsync(candidates, destPath, knownSize, onProgress, rank, ct).ConfigureAwait(false);
+                await DownloadCoreAsync(candidates, destPath, knownSize, onProgress, rank, ct,
+                    segmentThreshold, targetSegmentSize, maxSegments).ConfigureAwait(false);
             }
             finally
             {
@@ -69,11 +73,13 @@ namespace WinUi3_Minecraft_Launcher
 
         private static async Task DownloadCoreAsync(
             List<string> candidates, string destPath, long knownSize,
-            Action<long, long>? onProgress, bool rank, CancellationToken ct)
+            Action<long, long>? onProgress, bool rank, CancellationToken ct,
+            long segmentThreshold, long targetSegmentSize, int maxSegments)
         {
             if (candidates.Count == 1)
             {
-                await MultiThreadDownloader.DownloadAsync(candidates[0], destPath, knownSize, onProgress, ct).ConfigureAwait(false);
+                await MultiThreadDownloader.DownloadAsync(candidates[0], destPath, knownSize, onProgress, ct,
+                    segmentThreshold, targetSegmentSize, maxSegments).ConfigureAwait(false);
                 return;
             }
 
@@ -84,7 +90,8 @@ namespace WinUi3_Minecraft_Launcher
             // ① 多源一起上：段摊到各个源，带宽才是真的叠加
             try
             {
-                await MultiThreadDownloader.DownloadMultiAsync(ordered, destPath, knownSize, onProgress, ct).ConfigureAwait(false);
+                await MultiThreadDownloader.DownloadMultiAsync(ordered, destPath, knownSize, onProgress, ct,
+                    segmentThreshold, targetSegmentSize, maxSegments).ConfigureAwait(false);
                 return;
             }
             catch (OperationCanceledException ex) when (ct.IsCancellationRequested)
@@ -105,7 +112,8 @@ namespace WinUi3_Minecraft_Launcher
 
                 try
                 {
-                    await MultiThreadDownloader.DownloadAsync(url, destPath, knownSize, onProgress, ct).ConfigureAwait(false);
+                    await MultiThreadDownloader.DownloadAsync(url, destPath, knownSize, onProgress, ct,
+                        segmentThreshold, targetSegmentSize, maxSegments).ConfigureAwait(false);
                     return;
                 }
                 catch (OperationCanceledException ex) when (ct.IsCancellationRequested)
