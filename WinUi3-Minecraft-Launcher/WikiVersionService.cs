@@ -28,9 +28,18 @@ namespace WinUi3_Minecraft_Launcher
         /// <summary>Infobox 里的配图文件名，如「26.4-rc-1.jpg」。</summary>
         public string ImageFile { get; set; } = "";
 
-        public string ImageUrl => string.IsNullOrEmpty(ImageFile)
-            ? ""
-            : "https://zh.minecraft.wiki/w/Special:FilePath/" + Uri.EscapeDataString(ImageFile);
+        /// <summary>640px 缩略图（几十 KB）。Wiki 原图动辄几 MB，这里优先缩略图。</summary>
+        public string ImageThumbUrl { get; set; } = "";
+
+        /// <summary>配图地址：有缩略图用缩略图，没有才退回 Special:FilePath 原图。</summary>
+        public string ImageUrl => !string.IsNullOrEmpty(ImageThumbUrl)
+            ? ImageThumbUrl
+            : (string.IsNullOrEmpty(ImageFile)
+                ? ""
+                : "https://zh.minecraft.wiki/w/Special:FilePath/" + Uri.EscapeDataString(ImageFile));
+
+        /// <summary>兼容旧调用点。</summary>
+        public string BestImageUrl => ImageUrl;
 
         public DateTime FetchedAt { get; set; }
         public bool FromCache { get; set; }
@@ -108,6 +117,11 @@ namespace WinUi3_Minecraft_Launcher
                     if (wikitext.Length == 0) return cached ?? new WikiUpdateSummary();
 
                     var summary = Parse(versionId, wikitext);
+
+                    // Wiki 原图动辄 1–3 MB，先用 640px 缩略图，几十 KB 就能上屏
+                    if (!string.IsNullOrEmpty(summary.ImageFile))
+                        summary.ImageThumbUrl = await ResolveThumbUrlAsync(summary.ImageFile, ct);
+
                     summary.FetchedAt = DateTime.Now;
                     summary.FromCache = false;
 
@@ -128,6 +142,32 @@ namespace WinUi3_Minecraft_Launcher
             {
                 Gate.Release();
             }
+        }
+
+        /// <summary>问 MediaWiki 要 640px 缩略图的直链（/images/thumb/...）。</summary>
+        private static async Task<string> ResolveThumbUrlAsync(string imageFile, CancellationToken ct)
+        {
+            try
+            {
+                var url = ApiUrl +
+                          "?action=query&prop=imageinfo&iiprop=url&iiurlwidth=640&format=json&formatversion=2&titles=" +
+                          Uri.EscapeDataString("File:" + imageFile);
+
+                var json = await Http.GetStringAsync(url, ct);
+                using var doc = JsonDocument.Parse(json);
+
+                if (!doc.RootElement.TryGetProperty("query", out var query)) return "";
+                if (!query.TryGetProperty("pages", out var pages) || pages.GetArrayLength() == 0) return "";
+
+                var page = pages[0];
+                if (!page.TryGetProperty("imageinfo", out var info) || info.GetArrayLength() == 0) return "";
+
+                var first = info[0];
+                if (first.TryGetProperty("thumburl", out var thumb) && thumb.ValueKind == JsonValueKind.String)
+                    return thumb.GetString() ?? "";
+            }
+            catch { }
+            return "";
         }
 
         // ---------------- 解析 ----------------

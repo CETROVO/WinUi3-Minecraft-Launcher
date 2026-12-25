@@ -33,6 +33,8 @@ namespace WinUi3_Minecraft_Launcher
         // 更新下载相关
         private string _pendingUpdateUrl = "";
         private string _pendingUpdateTag = "";
+        private string _pendingUpdateSha256 = "";          // asset 自带 digest（sha256:xxx）
+        private string _pendingUpdateSha256Url = "";       // 退路：同版本挂的 .sha256 附属文件
         private bool _isDownloadingUpdate = false;
 
         public Page3()
@@ -389,6 +391,7 @@ namespace WinUi3_Minecraft_Launcher
             FileNameFormatComboBox.SelectedIndex = _config.FileNameFormat;
             ModManageStyleComboBox.SelectedIndex = _config.ModManageStyle;
             // --- 个性化面板 ---
+            UiModeComboBox.SelectedIndex = Math.Clamp(_config.UiMode, 0, 1);
             AppThemeComboBox.SelectedIndex = Math.Clamp(_config.AppTheme, 0, 2);
             ThemeColorComboBox.Items.Clear();
             foreach (var name in MainWindow.ThemeColorNames) ThemeColorComboBox.Items.Add(name);
@@ -556,6 +559,8 @@ namespace WinUi3_Minecraft_Launcher
             UpdateProgressBar.Value = 0;
             _pendingUpdateUrl = "";
             _pendingUpdateTag = "";
+            _pendingUpdateSha256 = "";
+            _pendingUpdateSha256Url = "";
 
             UpdateStatusText.Text = "正在检查更新...";
             UpdateStatusText.Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.LightGray);
@@ -572,55 +577,143 @@ namespace WinUi3_Minecraft_Launcher
                 if (currentVersion.Contains("+")) currentVersion = currentVersion.Split('+')[0];
 
                 bool isBeta = _config.UpdateChannel == 1;
-                string apiUrl = isBeta
-                    ? "https://api.github.com/repos/CETROVO/WinUi3-Minecraft-Launcher/releases"
-                    : "https://api.github.com/repos/CETROVO/WinUi3-Minecraft-Launcher/releases/latest";
 
-                var res = await Http.GetStringAsync(apiUrl);
-                using var doc = JsonDocument.Parse(res);
+                // 一次拉列表，而不是走 /releases/latest：
+                // 仓库里只有预发布时 latest 直接 404，表现就是“永远拉不到更新”。
+                const string apiUrl =
+                    "https://api.github.com/repos/CETROVO/WinUi3-Minecraft-Launcher/releases?per_page=30";
 
-                JsonElement latestRelease = default;
-                if (isBeta)
+                string json;
+                using (var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(20)))
                 {
-                    bool found = false;
-                    foreach (var release in doc.RootElement.EnumerateArray())
+                    using var request = new HttpRequestMessage(HttpMethod.Get, apiUrl);
+                    request.Headers.CacheControl =
+                        new System.Net.Http.Headers.CacheControlHeaderValue { NoCache = true };
+
+                    using var resp = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cts.Token);
+
+                    if (!resp.IsSuccessStatusCode)
                     {
-                        if (release.GetProperty("prerelease").GetBoolean())
+                        UpdateStatusText.Text = $"检查更新失败：GitHub 返回 {(int)resp.StatusCode} {resp.ReasonPhrase}";
+                        UpdateStatusText.Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Red);
+                        return;
+                    }
+
+                    json = await resp.Content.ReadAsStringAsync(cts.Token);
+                }
+
+                using var doc = JsonDocument.Parse(json);
+
+                if (doc.RootElement.ValueKind != JsonValueKind.Array)
+                {
+                    UpdateStatusText.Text = "检查更新失败：更新服务器返回了意料之外的内容";
+                    UpdateStatusText.Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Red);
+                    return;
+                }
+
+                // 在当前通道里挑版本号最大的那个（不是靠接口返回顺序）
+                string latestTag = "";
+                JsonElement latestRelease = default;
+                bool sawAnyRelease = false;
+
+                foreach (var release in doc.RootElement.EnumerateArray())
+                {
+                    sawAnyRelease = true;
+
+                    if (release.TryGetProperty("draft", out var draft) && draft.ValueKind == JsonValueKind.True)
+                        continue;
+
+                    string tag = release.TryGetProperty("tag_name", out var tagProp)
+                        ? (tagProp.GetString() ?? "") : "";
+                    if (string.IsNullOrWhiteSpace(tag)) continue;
+
+                    bool markedPre = release.TryGetProperty("prerelease", out var pre)
+                        && pre.ValueKind == JsonValueKind.True;
+                    bool looksPre = LooksPrerelease(tag);
+
+                    // 正式通道跳过预发布；Beta 通道全收
+                    if (!isBeta && (markedPre || looksPre)) continue;
+
+                    if (string.IsNullOrEmpty(latestTag) || CompareVersion(tag, latestTag) == VersionCompare.Newer)
+                    {
+                        latestTag = tag;
+                        latestRelease = release;
+                    }
+                }
+
+                if (!sawAnyRelease)
+                {
+                    UpdateStatusText.Text = "更新服务器上还没有发布过任何版本";
+                    UpdateStatusText.Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.LightGray);
+                    return;
+                }
+
+                if (string.IsNullOrEmpty(latestTag))
+                {
+                    UpdateStatusText.Text = isBeta
+                        ? "当前通道下没有可用的 Beta 版本"
+                        : "正式通道还没有发布过正式版（目前只有预发布），把通道切到 Beta 再试";
+                    UpdateStatusText.Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.LightGray);
+                    return;
+                }
+
+                string releaseBody = latestRelease.TryGetProperty("body", out var bodyProp)
+                    ? (bodyProp.GetString() ?? "暂无更新说明。") : "暂无更新说明。";
+
+                string downloadUrl = "";
+                string assetDigest = "";
+                string exeName = "";
+                string sidecarUrl = "";
+
+                if (latestRelease.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
+                {
+                    // 第一遍：找 .exe 和它的 digest
+                    foreach (var asset in assets.EnumerateArray())
+                    {
+                        string assetName = asset.TryGetProperty("name", out var nameProp)
+                            ? (nameProp.GetString() ?? "") : "";
+
+                        if (!assetName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) continue;
+
+                        string candidateUrl = asset.TryGetProperty("browser_download_url", out var urlProp)
+                            ? (urlProp.GetString() ?? "") : "";
+
+                        if (string.IsNullOrEmpty(candidateUrl)) continue;
+
+                        downloadUrl = candidateUrl;
+                        exeName = assetName;
+                        assetDigest = asset.TryGetProperty("digest", out var digProp)
+                            ? (digProp.GetString() ?? "") : "";
+                        break;
+                    }
+
+                    // 第二遍：没有 digest 就找同名 .sha256 / SHA256SUMS 附属文件
+                    if (string.IsNullOrEmpty(NormalizeSha256(assetDigest)) && !string.IsNullOrEmpty(exeName))
+                    {
+                        foreach (var asset in assets.EnumerateArray())
                         {
-                            latestRelease = release;
-                            found = true;
+                            string assetName = asset.TryGetProperty("name", out var nameProp)
+                                ? (nameProp.GetString() ?? "") : "";
+
+                            bool isSidecar = assetName.Equals(exeName + ".sha256", StringComparison.OrdinalIgnoreCase)
+                                          || assetName.Equals(exeName + ".sha256.txt", StringComparison.OrdinalIgnoreCase)
+                                          || assetName.Equals("SHA256SUMS.txt", StringComparison.OrdinalIgnoreCase);
+
+                            if (!isSidecar) continue;
+
+                            sidecarUrl = asset.TryGetProperty("browser_download_url", out var urlProp)
+                                ? (urlProp.GetString() ?? "") : "";
                             break;
                         }
                     }
-                    if (!found)
-                    {
-                        UpdateStatusText.Text = "当前通道下没有可用的 Beta 版本";
-                        UpdateStatusText.Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.LightGray);
-                        return;
-                    }
-                }
-                else
-                {
-                    latestRelease = doc.RootElement;
                 }
 
-                string latestTag = latestRelease.GetProperty("tag_name").GetString() ?? "";
-                string releaseBody = latestRelease.GetProperty("body").GetString() ?? "暂无更新说明。";
-                string downloadUrl = "";
+                _pendingUpdateSha256 = assetDigest;
+                _pendingUpdateSha256Url = sidecarUrl;
 
-                var assets = latestRelease.GetProperty("assets");
-                foreach (var asset in assets.EnumerateArray())
-                {
-                    string name = asset.GetProperty("name").GetString() ?? "";
-                    if (name.EndsWith(".exe"))
-                    {
-                        downloadUrl = asset.GetProperty("browser_download_url").GetString() ?? "";
-                        break;
-                    }
-                }
+                LogService.Info($"[Update] 通道={(isBeta ? "Beta" : "Release")} 远端={latestTag} 本地={currentVersion} 校验值={(string.IsNullOrEmpty(NormalizeSha256(assetDigest)) ? (string.IsNullOrEmpty(sidecarUrl) ? "无" : "sidecar") : "digest")}");
 
-                // 🚨 核心：版本降级拦截
-                if (IsNewerVersion(latestTag, currentVersion))
+                if (CompareVersion(latestTag, currentVersion) == VersionCompare.Newer)
                 {
                     UpdateStatusText.Text = $"有可用的更新：WML {latestTag}";
                     UpdateStatusText.Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Orange);
@@ -640,7 +733,8 @@ namespace WinUi3_Minecraft_Launcher
                         else
                         {
                             // 手动检查：不弹对话框，只在下面亮出「下载更新」按钮
-                            UpdateStatusText.Text = $"发现新版本 WML {latestTag}（当前 v{currentVersion}），点“下载更新”获取安装包";
+                            UpdateStatusText.Text =
+                                $"发现新版本 WML {latestTag}（当前 v{currentVersion}），点“下载更新”获取安装包";
                             UpdateStatusText.Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Orange);
                             DownloadUpdateButton.Visibility = Visibility.Visible;
                             DownloadUpdateButton.IsEnabled = true;
@@ -649,21 +743,27 @@ namespace WinUi3_Minecraft_Launcher
                     }
                     else
                     {
-                        UpdateStatusText.Text = "发现新版本，但未找到下载直链";
+                        UpdateStatusText.Text = "发现新版本，但这个 Release 里没有挂 .exe 附件";
                         UpdateStatusText.Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Red);
                     }
                 }
                 else
                 {
-                    UpdateStatusText.Text = "您当前使用的是最新版本";
+                    UpdateStatusText.Text = $"已是最新版本（当前 v{currentVersion}，远端 {latestTag}）";
                     UpdateStatusText.Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.LightGreen);
                 }
             }
+            catch (OperationCanceledException)
+            {
+                UpdateStatusText.Text = "检查更新超时：GitHub 直连不稳定，挂加速器或系统代理后重试";
+                UpdateStatusText.Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Red);
+                LogService.Warn("[Update] 检查更新超时");
+            }
             catch (Exception ex)
             {
-                UpdateStatusText.Text = "检查更新失败，请检查网络连接或加速器状态";
+                UpdateStatusText.Text = $"检查更新失败：{ex.Message}";
                 UpdateStatusText.Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Red);
-                System.Diagnostics.Debug.WriteLine(ex.Message);
+                LogService.Warn($"[Update] 检查更新异常：{ex}");
             }
             finally
             {
@@ -671,20 +771,119 @@ namespace WinUi3_Minecraft_Launcher
             }
         }
 
-        private bool IsNewerVersion(string latestTag, string currentVersion)
-        {
-            try
-            {
-                string cleanLatest = System.Text.RegularExpressions.Regex.Match(latestTag, @"\d+(\.\d+)*").Value;
-                string cleanCurrent = System.Text.RegularExpressions.Regex.Match(currentVersion, @"\d+(\.\d+)*").Value;
+        // ---------------- 版本号比较（语义化版本，认后缀阶段） ----------------
 
-                if (Version.TryParse(cleanLatest, out var latestVer) && Version.TryParse(cleanCurrent, out var currentVer))
+        private enum VersionCompare
+        {
+            Older = -1,
+            Same = 0,
+            Newer = 1
+        }
+
+        private sealed class VersionParts
+        {
+            public List<int> Numbers = new();
+            public int Stage = 9;   // 9 = 正式版，最高
+            public int StageNum = 0;
+        }
+
+        private static readonly Dictionary<string, int> StageRanks = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["dev"] = 0,
+            ["alpha"] = 1,
+            ["a"] = 1,
+            ["beta"] = 2,
+            ["b"] = 2,
+            ["rc"] = 3,
+            ["pre"] = 4,
+            ["preview"] = 4
+        };
+
+        /// <summary>
+        /// 0.2.2-alpha.1 &lt; 0.2.2-alpha.2 &lt; 0.2.2-beta.1 &lt; 0.2.2-rc.1 &lt; 0.2.2 &lt; 0.2.3-alpha.1
+        /// </summary>
+        private static VersionCompare CompareVersion(string remote, string local)
+        {
+            var a = ParseVersionParts(remote);
+            var b = ParseVersionParts(local);
+            if (a == null || b == null) return VersionCompare.Same;
+
+            int len = Math.Max(a.Numbers.Count, b.Numbers.Count);
+            for (int i = 0; i < len; i++)
+            {
+                int x = i < a.Numbers.Count ? a.Numbers[i] : 0;
+                int y = i < b.Numbers.Count ? b.Numbers[i] : 0;
+                if (x != y) return x > y ? VersionCompare.Newer : VersionCompare.Older;
+            }
+
+            if (a.Stage != b.Stage) return a.Stage > b.Stage ? VersionCompare.Newer : VersionCompare.Older;
+            if (a.StageNum != b.StageNum) return a.StageNum > b.StageNum ? VersionCompare.Newer : VersionCompare.Older;
+
+            return VersionCompare.Same;
+        }
+
+        private static VersionParts? ParseVersionParts(string? raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return null;
+
+            string text = raw.Trim();
+            if (text.StartsWith("v", StringComparison.OrdinalIgnoreCase)) text = text.Substring(1);
+
+            int plus = text.IndexOf('+');
+            if (plus >= 0) text = text.Substring(0, plus);
+
+            string main = text;
+            string? pre = null;
+
+            int dash = text.IndexOf('-');
+            if (dash >= 0)
+            {
+                main = text.Substring(0, dash);
+                pre = text.Substring(dash + 1);
+            }
+
+            var parts = new VersionParts();
+
+            foreach (var seg in main.Split('.', StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (int.TryParse(seg, out var n)) parts.Numbers.Add(n);
+                else { if (pre == null) pre = seg; break; }   // 0.2.2alpha 这种写法
+            }
+
+            if (parts.Numbers.Count == 0) parts.Numbers.Add(0);
+
+            if (!string.IsNullOrEmpty(pre))
+            {
+                parts.Stage = 4;
+                parts.StageNum = 0;
+
+                var m = System.Text.RegularExpressions.Regex.Match(pre, @"([A-Za-z]+)\.?(\d*)");
+                if (m.Success && m.Groups[1].Value.Length > 0)
                 {
-                    return latestVer > currentVer;
+                    string word = m.Groups[1].Value.ToLowerInvariant();
+                    if (StageRanks.TryGetValue(word, out var rank)) parts.Stage = rank;
+                    if (int.TryParse(m.Groups[2].Value, out var num)) parts.StageNum = num;
+                }
+                else if (int.TryParse(pre, out var onlyNum))
+                {
+                    parts.Stage = 4;
+                    parts.StageNum = onlyNum;
                 }
             }
-            catch { }
-            return latestTag.Replace("v", "") != currentVersion;
+
+            return parts;
+        }
+
+        /// <summary>tag 里带 -xxx 就当预发布，防作者忘了勾 prerelease 标记。</summary>
+        private static bool LooksPrerelease(string tag)
+        {
+            string t = (tag ?? "").Trim();
+            if (t.StartsWith("v", StringComparison.OrdinalIgnoreCase)) t = t.Substring(1);
+
+            int plus = t.IndexOf('+');
+            if (plus >= 0) t = t.Substring(0, plus);
+
+            return t.Contains('-');
         }
 
         // 启动后的静默自动下载
@@ -708,8 +907,9 @@ namespace WinUi3_Minecraft_Launcher
         }
 
         /// <summary>
-        /// 流式下载更新包：边下边写盘、边报进度。
-        /// reportProgress=false 用于启动后的静默自动下载，不动进度条。
+        /// 流式下载更新包 → 落地前校验 SHA256 → 通过才算数。
+        /// 校验值优先取 GitHub Release 附件自带的 digest，其次找同一版本挂的 .sha256 附属文件；
+        /// 两者都没有时：手动模式先问一句，静默模式记日志放过（状态栏标注未校验）。
         /// </summary>
         private async Task DownloadUpdateAsync(string url, string version, bool reportProgress)
         {
@@ -784,6 +984,49 @@ namespace WinUi3_Minecraft_Launcher
                     await dst.FlushAsync();
                 }
 
+                // ---------- SHA256 校验 ----------
+                string expectedHash = await ResolveExpectedHashAsync();
+                string verifyNote;
+
+                if (string.IsNullOrEmpty(expectedHash))
+                {
+                    if (reportProgress && !await ConfirmNoHashAsync())
+                    {
+                        UpdateProgressBar.Visibility = Visibility.Collapsed;
+                        UpdateStatusText.Text = "已取消：这个版本没有提供 SHA256，无法确认安装包没被动过";
+                        UpdateStatusText.Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.LightGray);
+                        DownloadUpdateButton.Content = "下载更新";
+                        DownloadUpdateButton.IsEnabled = true;
+                        DownloadUpdateButton.Visibility = Visibility.Visible;
+                        return;   // finally 会把 .part 删掉
+                    }
+
+                    verifyNote = "，但该 Release 没提供 SHA256，未做校验";
+                    LogService.Warn($"[Update] {version} 没有 SHA256 校验值，跳过校验");
+                }
+                else
+                {
+                    if (reportProgress)
+                    {
+                        UpdateStatusText.Text = "正在校验 SHA256...";
+                        UpdateStatusText.Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.LightGray);
+                    }
+
+                    UpdateProgressBar.IsIndeterminate = true;
+                    if (reportProgress) UpdateProgressBar.Visibility = Visibility.Visible;
+
+                    string actualHash = await ComputeSha256Async(tempFile!);
+
+                    if (!string.Equals(actualHash, expectedHash, StringComparison.OrdinalIgnoreCase))
+                    {
+                        throw new InvalidOperationException(
+                            $"SHA256 校验不通过（期望 {ShortHash(expectedHash)}，实际 {ShortHash(actualHash)}），安装包已丢弃");
+                    }
+
+                    LogService.Info($"[Update] {version} SHA256 校验通过 {actualHash}");
+                    verifyNote = $"（SHA256 {ShortHash(actualHash)} 校验通过）";
+                }
+
                 if (File.Exists(savePath)) File.Delete(savePath);
                 File.Move(tempFile!, savePath);
                 tempFile = null;
@@ -794,7 +1037,8 @@ namespace WinUi3_Minecraft_Launcher
                 UpdateProgressBar.Value = 100;
                 if (!reportProgress) UpdateProgressBar.Visibility = Visibility.Collapsed;
 
-                UpdateStatusText.Text = $"新版本 {version} 已下载完成（{FormatSize(new FileInfo(savePath).Length)}），关闭启动器后会自动安装";
+                UpdateStatusText.Text =
+                    $"新版本 {version} 已下载完成{verifyNote}（{FormatSize(new FileInfo(savePath).Length)}），关闭启动器后会自动安装";
                 UpdateStatusText.Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.LightGreen);
 
                 DownloadUpdateButton.Content = "已下载";
@@ -809,7 +1053,7 @@ namespace WinUi3_Minecraft_Launcher
                 DownloadUpdateButton.Content = "重试下载";
                 DownloadUpdateButton.IsEnabled = true;
                 DownloadUpdateButton.Visibility = Visibility.Visible;
-                System.Diagnostics.Debug.WriteLine(ex);
+                LogService.Warn($"[Update] 下载失败：{ex}");
             }
             finally
             {
@@ -821,6 +1065,81 @@ namespace WinUi3_Minecraft_Launcher
                 CheckUpdateButton.IsEnabled = true;
                 _isDownloadingUpdate = false;
             }
+        }
+
+        // ---------------- SHA256 相关 ----------------
+
+        /// <summary>拿到期望的 SHA256：release 附件 digest 优先，其次 .sha256 附属文件。</summary>
+        private async Task<string> ResolveExpectedHashAsync()
+        {
+            string hash = NormalizeSha256(_pendingUpdateSha256);
+            if (!string.IsNullOrEmpty(hash)) return hash;
+
+            if (string.IsNullOrEmpty(_pendingUpdateSha256Url)) return "";
+
+            try
+            {
+                string text = await Http.GetStringAsync(_pendingUpdateSha256Url);
+                var m = System.Text.RegularExpressions.Regex.Match(text, "[0-9a-fA-F]{64}");
+                if (m.Success)
+                {
+                    LogService.Info("[Update] 校验值取自 .sha256 附属文件");
+                    return m.Value.ToLowerInvariant();
+                }
+
+                LogService.Warn("[Update] .sha256 文件里没找到 64 位哈希");
+            }
+            catch (Exception ex)
+            {
+                LogService.Warn($"[Update] 拉取 .sha256 失败：{ex.Message}");
+            }
+
+            return "";
+        }
+
+        private static async Task<string> ComputeSha256Async(string path)
+        {
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, true);
+            using var sha = System.Security.Cryptography.SHA256.Create();
+            byte[] hash = await sha.ComputeHashAsync(fs);
+            return Convert.ToHexString(hash).ToLowerInvariant();
+        }
+
+        private static string NormalizeSha256(string? raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return "";
+
+            string t = raw.Trim();
+
+            if (t.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase))
+                t = t.Substring("sha256:".Length);
+
+            t = t.Trim().ToLowerInvariant();
+
+            return t.Length == 64 && t.All(Uri.IsHexDigit) ? t : "";
+        }
+
+        private static string ShortHash(string hash)
+            => string.IsNullOrEmpty(hash) || hash.Length < 12 ? hash : hash.Substring(0, 12) + "…";
+
+        private async Task<bool> ConfirmNoHashAsync()
+        {
+            var dialog = new ContentDialog
+            {
+                Title = "这个版本没有提供 SHA256",
+                Content = new TextBlock
+                {
+                    Text = "GitHub 上既没有附件 digest，也没有 .sha256 文件，下载的安装包无法验证完整性（不排除被中间人替换或镜像篡改）。仍然继续使用吗？",
+                    TextWrapping = TextWrapping.Wrap
+                },
+                PrimaryButtonText = "仍然使用",
+                CloseButtonText = "取消",
+                DefaultButton = ContentDialogButton.Close,
+                XamlRoot = this.XamlRoot
+            };
+
+            try { return await dialog.ShowAsync() == ContentDialogResult.Primary; }
+            catch { return false; }
         }
 
         private static string FormatSize(long bytes)
@@ -839,6 +1158,15 @@ namespace WinUi3_Minecraft_Launcher
         // ================= 个性化 =================
         private static string BackgroundDir => AppPaths.ConfigDir;
         private static string BackgroundPath => AppPaths.BackgroundPath;
+
+        private void UiModeComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!_isLoaded || UiModeComboBox.SelectedIndex < 0) return;
+
+            _config.UiMode = Math.Clamp(UiModeComboBox.SelectedIndex, 0, 1);
+            SaveConfig();
+            (App.MainWindow as MainWindow)?.ApplyUiMode(_config.UiMode);
+        }
 
         private void AppThemeComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {

@@ -44,6 +44,21 @@ namespace WinUi3_Minecraft_Launcher
         private bool _fillGuard = false;
         private string _resourceQuery = "";
         private readonly HttpClient Http = new HttpClient();
+
+        // Oracle 的下载页对「非常用软件」不友好，问直链时按浏览器握手
+        private static readonly HttpClient JavaHttp = CreateJavaHttp();
+
+        private static HttpClient CreateJavaHttp()
+        {
+            var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = true })
+            {
+                Timeout = TimeSpan.FromSeconds(30)
+            };
+            http.DefaultRequestHeaders.UserAgent.ParseAdd(
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
+            http.DefaultRequestHeaders.Accept.ParseAdd("*/*");
+            return http;
+        }
         private CancellationTokenSource? _javaDownloadCts;
 
         // 页面是否还活着：导航走了以后的 UI 更新一律跳过，别再戳已卸载的控件
@@ -416,6 +431,199 @@ namespace WinUi3_Minecraft_Launcher
             _javaDownloadCts?.Cancel();
         }
 
+        /// <summary>快速下载要装的四个大版本：8 / 17 / 21 / 25。</summary>
+        private static readonly int[] QuickJavaMajors = { 8, 17, 21, 25 };
+
+        /// <summary>
+        /// 一键把 8 / 17 / 21 / 25 补齐，已存在的版本自动跳过。
+        /// 25 走 Oracle 官方直链；8 / 17 / 21 的 Oracle 直链要登录才给，退回 Adoptium Temurin。
+        /// </summary>
+        private async void QuickJavaButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_javaDownloadCts != null) return;
+
+            var ask = new ContentDialog
+            {
+                Title = "快速下载所需 Java",
+                Content = new ScrollViewer
+                {
+                    MaxHeight = 420,
+                    Content = new TextBlock
+                    {
+                        TextWrapping = TextWrapping.Wrap,
+                        Text = "将依次安装 Java 8 / 17 / 21 / 25，本机已有的版本自动跳过。\n\n" +
+                               "· Java 25：Oracle 官方直链\n" +
+                               "· Java 8 / 17 / 21：Oracle 的旧版直链必须先登录 oracle.com 才给，所以走 Adoptium Temurin（同为 OpenJDK 官方构建，游戏用完全一致）\n\n" +
+                               "四个全部下载约 600–800 MB，装到 系统盘\\WML\\Java 下，不写注册表、不改 PATH。",
+                    }
+                },
+                PrimaryButtonText = "开始",
+                CloseButtonText = "取消",
+                DefaultButton = ContentDialogButton.Primary,
+                XamlRoot = this.XamlRoot
+            };
+
+            if (await ask.ShowAsync() != ContentDialogResult.Primary) return;
+
+            QuickJavaButton.IsEnabled = false;
+            DownloadJavaButton.IsEnabled = false;
+            DownloadJavaButton.Visibility = Visibility.Collapsed;
+            QuickJavaButton.Visibility = Visibility.Collapsed;
+            CancelJavaButton.Visibility = Visibility.Visible;
+            JavaDownloadProgress.Visibility = Visibility.Visible;
+            JavaDownloadSpeedText.Visibility = Visibility.Collapsed;
+            JavaStatusText.Visibility = Visibility.Visible;
+            JavaDownloadProgress.IsIndeterminate = false;
+            JavaDownloadProgress.Value = 0;
+
+            _javaDownloadCts = new CancellationTokenSource();
+            var token = _javaDownloadCts.Token;
+
+            var summary = new List<string>();
+            int ok = 0, skipped = 0, failed = 0;
+
+            try
+            {
+                for (int i = 0; i < QuickJavaMajors.Length; i++)
+                {
+                    int major = QuickJavaMajors[i];
+                    token.ThrowIfCancellationRequested();
+
+                    // 已有就不重复下
+                    string? existing = null;
+                    try
+                    {
+                        existing = await Task.Run(() => JavaFinder.FindAllJavas()
+                            .FirstOrDefault(j => JavaFinder.GetJavaMajorVersion(j) == major));
+                    }
+                    catch (OperationCanceledException) { throw; }
+                    catch { }
+
+                    if (!string.IsNullOrEmpty(existing))
+                    {
+                        skipped++;
+                        summary.Add($"Java {major}：本机已有，跳过");
+                        SetJavaStatus($"（{i + 1}/{QuickJavaMajors.Length}）Java {major} 已存在，跳过");
+                        continue;
+                    }
+
+                    SetJavaStatus($"（{i + 1}/{QuickJavaMajors.Length}）正在解析 Java {major} 下载地址…");
+
+                    var (url, fromOracle) = await ResolveQuickJavaUrlAsync(major, token);
+                    var source = fromOracle ? "Oracle" : "Temurin";
+
+                    SetJavaStatus($"（{i + 1}/{QuickJavaMajors.Length}）正在下载 Java {major}（{source}）…");
+                    JavaDownloadProgress.Value = 0;
+
+                    var zip = Path.Combine(Path.GetTempPath(), $"wml-jdk{major}-{Guid.NewGuid():N}.zip");
+
+                    try
+                    {
+                        await MultiThreadDownloader.DownloadAsync(url, zip, 0, (done, total) =>
+                        {
+                            if (total <= 0) return;
+                            var pct = Math.Min(100.0, done * 100.0 / total);
+                            DispatcherQueue.TryEnqueue(() =>
+                            {
+                                JavaDownloadProgress.Value = pct;
+                                JavaStatusText.Text = $"（{i + 1}/{QuickJavaMajors.Length}）正在下载 Java {major}… {pct:F1}%";
+                            });
+                        }, token);
+
+                        var size = 0L;
+                        try { size = new FileInfo(zip).Length; } catch { }
+                        if (size < 20L * 1024 * 1024)
+                            throw new Exception($"只下到 {size / 1024 / 1024} MB，不像是完整 JDK（可能被拦成了网页）。");
+
+                        SetJavaStatus($"（{i + 1}/{QuickJavaMajors.Length}）正在解压 Java {major}…");
+                        JavaDownloadProgress.IsIndeterminate = true;
+
+                        var dir = Path.Combine(AppPaths.JavaDir, $"jdk-{major}");
+                        await Task.Run(() =>
+                        {
+                            try { if (Directory.Exists(dir)) Directory.Delete(dir, true); } catch { }
+                            Directory.CreateDirectory(dir);
+                            ZipFile.ExtractToDirectory(zip, dir, true);
+                        }, token);
+
+                        JavaFinder.InvalidateCache();
+
+                        ok++;
+                        summary.Add($"Java {major}：安装完成（{source}）");
+                        JavaDownloadProgress.IsIndeterminate = false;
+                        JavaDownloadProgress.Value = 100;
+                    }
+                    catch (OperationCanceledException) { throw; }
+                    catch (Exception ex)
+                    {
+                        failed++;
+                        summary.Add($"Java {major}：失败 —— {ex.Message}");
+                        LogService.Warn($"[Java] 快速下载 Java {major} 失败：{ex.Message}");
+                    }
+                    finally
+                    {
+                        try { if (File.Exists(zip)) File.Delete(zip); } catch { }
+                    }
+                }
+
+                SetJavaStatus($"完成：成功 {ok}，跳过 {skipped}，失败 {failed}");
+                JavaDownloadProgress.IsIndeterminate = false;
+                JavaDownloadProgress.Value = 100;
+
+                await ShowDialogAsync("Java 安装结果",
+                    $"成功 {ok} 个，跳过 {skipped} 个，失败 {failed} 个。\n\n" + string.Join("\n", summary));
+            }
+            catch (OperationCanceledException)
+            {
+                JavaStatusText.Text = "❌ 已取消。已装好的版本保留。";
+                JavaDownloadProgress.Visibility = Visibility.Collapsed;
+            }
+            catch (Exception ex)
+            {
+                JavaStatusText.Text = $"❌ 失败：{ex.Message}";
+                await ShowDialogAsync("下载失败", ex.Message);
+            }
+            finally
+            {
+                _javaDownloadCts?.Dispose();
+                _javaDownloadCts = null;
+
+                QuickJavaButton.IsEnabled = true;
+                DownloadJavaButton.IsEnabled = true;
+                CancelJavaButton.Visibility = Visibility.Collapsed;
+                DownloadJavaButton.Visibility = Visibility.Visible;
+                QuickJavaButton.Visibility = Visibility.Visible;
+                JavaDownloadProgress.IsIndeterminate = false;
+            }
+        }
+
+        private void SetJavaStatus(string text)
+        {
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                JavaStatusText.Visibility = Visibility.Visible;
+                JavaStatusText.Text = text;
+            });
+        }
+
+        /// <summary>Oracle 直链可用就用 Oracle，否则退回 Adoptium。</summary>
+        private static async Task<(string url, bool fromOracle)> ResolveQuickJavaUrlAsync(int major, CancellationToken ct)
+        {
+            var oracle = $"https://download.oracle.com/java/{major}/latest/jdk-{major}_windows-x64_bin.zip";
+            try
+            {
+                using var head = new HttpRequestMessage(HttpMethod.Head, oracle);
+                using var resp = await JavaHttp.SendAsync(head, HttpCompletionOption.ResponseHeadersRead, ct);
+                if (resp.IsSuccessStatusCode && string.Equals(resp.Content.Headers.ContentType?.MediaType, "application/zip", StringComparison.OrdinalIgnoreCase))
+                    return (oracle, true);
+            }
+            catch (OperationCanceledException) { throw; }
+            catch { }
+
+            var adoptium = $"https://api.adoptium.net/v3/binary/latest/{major}/ga/windows/x64/jdk/hotspot/normal/eclipse";
+            return (adoptium, false);
+        }
+
         private async void DownloadJavaButton_Click(object sender, RoutedEventArgs e)
         {
             if (sender is not Button btn) return;
@@ -428,6 +636,7 @@ namespace WinUi3_Minecraft_Launcher
 
             btn.IsEnabled = false;
             DownloadJavaButton.Visibility = Visibility.Collapsed;
+            QuickJavaButton.Visibility = Visibility.Collapsed;
             CancelJavaButton.Visibility = Visibility.Visible;
             JavaDownloadProgress.Visibility = Visibility.Visible;
             JavaDownloadSpeedText.Visibility = Visibility.Visible;
@@ -565,6 +774,7 @@ namespace WinUi3_Minecraft_Launcher
                 btn.IsEnabled = true;
                 CancelJavaButton.Visibility = Visibility.Collapsed;
                 DownloadJavaButton.Visibility = Visibility.Visible;
+                QuickJavaButton.Visibility = Visibility.Visible;
             }
         }
 

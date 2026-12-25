@@ -5,7 +5,10 @@ using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Navigation;
+using Windows.UI;
 
 namespace WinUi3_Minecraft_Launcher
 {
@@ -31,8 +34,19 @@ namespace WinUi3_Minecraft_Launcher
             this.Loaded += Page1_Loaded;
         }
 
+        private bool _avatarHooked;
+
         private async void Page1_Loaded(object sender, RoutedEventArgs e)
         {
+            // 头像是主窗口异步拉的，拉完再同步过来，别在页面里再实现一遍皮肤站逻辑。
+            // 这里才订阅是因为本页在 MainWindow 构造里就被 Navigate 出来，那时 App.MainWindow 还没赋值。
+            if (!_avatarHooked && App.MainWindow is MainWindow mw)
+            {
+                _avatarHooked = true;
+                mw.AvatarUpdated += () => DispatcherQueue.TryEnqueue(RefreshWorkbenchAccount);
+            }
+
+            ApplyWorkbenchLayout();
             UpdateCurrentVersion();
 
             if (_loadedOnce) return;
@@ -43,6 +57,7 @@ namespace WinUi3_Minecraft_Launcher
         protected override void OnNavigatedTo(NavigationEventArgs e)
         {
             base.OnNavigatedTo(e);
+            ApplyWorkbenchLayout();
             UpdateCurrentVersion();
         }
 
@@ -53,6 +68,9 @@ namespace WinUi3_Minecraft_Launcher
                 var cfg = ConfigService.Load();
                 var name = cfg.ActiveVersionName;
                 CurrentVersionText.Text = string.IsNullOrEmpty(name) ? "当前版本：未选择" : $"当前版本：{name}";
+
+                if (_workbenchMode)
+                    WorkbenchVersionText.Text = string.IsNullOrEmpty(name) ? "未选择版本" : name;
             }
             catch { }
         }
@@ -126,6 +144,7 @@ namespace WinUi3_Minecraft_Launcher
             ReleaseCard.Visibility = Visibility.Visible;
             ReleaseBadgeText.Text = card.TypeBadge;
             ReleaseTitleText.Text = string.IsNullOrEmpty(card.Title) ? card.VersionId : card.Title;
+            ReleasePlaceholderText.Text = string.IsNullOrEmpty(card.VersionId) ? "Minecraft" : card.VersionId;
 
             // 接口的 intro / translator 经常是 null，空着就别留一行空白
             ReleaseIntroText.Text = card.Intro;
@@ -138,15 +157,31 @@ namespace WinUi3_Minecraft_Launcher
 
             FillVersionInfo(card);
 
-            ReleaseOfficialButton.IsEnabled = !string.IsNullOrEmpty(card.OfficialLink);
-            ReleaseWikiButton.IsEnabled = !string.IsNullOrEmpty(card.WikiLink);
+            ReleaseWikiButton.IsEnabled = !string.IsNullOrEmpty(card.WikiLink) || !string.IsNullOrEmpty(card.OfficialLink);
             ReleaseInstallButton.IsEnabled = !string.IsNullOrEmpty(card.VersionId);
 
+            // 图片走后台：文字先上屏，图回来自动补
             if (!string.IsNullOrEmpty(card.ImageUrl))
+                _ = LoadImageIntoAsync(card.ImageUrl, ReleaseImage);
+        }
+
+        /// <summary>把图片装到指定 Image 上。失败静默，卡片先有文字比先有图重要。</summary>
+        private async Task LoadImageIntoAsync(string url, Image target)
+        {
+            try
             {
-                var img = await ModrinthService.LoadImageAsync(card.ImageUrl);
-                if (img != null) ReleaseImage.Source = img;
+                var img = await ModrinthService.LoadImageAsync(url);
+                if (img == null) return;
+
+                DispatcherQueue.TryEnqueue(() =>
+                {
+                    // 图到了再淡入，占位的渐变和版本号就自然被盖住
+                    target.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(220) };
+                    target.Source = img;
+                    target.Opacity = 1;
+                });
             }
+            catch { }
         }
 
         private void FillVersionInfo(NewsCardInfo? card)
@@ -166,47 +201,67 @@ namespace WinUi3_Minecraft_Launcher
 
         private async Task FillSnapshotFromMojangAsync()
         {
-            SnapshotCard.Visibility = Visibility.Collapsed;
+            SetSnapshotVisible(false);
             _snapshotUrl = null;
 
             try
             {
                 var latest = await MojangVersionService.GetLatestAsync();
-                if (latest == null || !latest.SnapshotIsNewer || latest.Snapshot == null) return;
+                if (latest?.Snapshot == null) return;
 
                 var snap = latest.Snapshot;
 
-                // 顺手拿 Wiki 的要点和配图（可能没有页面，失败就算了）
-                WikiUpdateSummary? wiki = null;
-                try { wiki = await WikiVersionService.GetAsync(snap.Id); } catch { }
+                var date = snap.ReleaseTime == default ? "" : $"发布于 {snap.ReleaseTime:yyyy-MM-dd HH:mm}";
 
-                SnapshotCard.Visibility = Visibility.Visible;
+                // 刚发正式版时，最新快照通常早它一天（比如 26.4.1-rc-4 → 26.4.1），如实标出来
+                if (latest.Release != null && snap.ReleaseTime != default && snap.ReleaseTime <= latest.Release.ReleaseTime)
+                    date += " · 早于当前正式版";
+
+                // 先用清单里就有的信息把卡打出来，别等 Wiki（那边 15 秒超时，等它整张卡都白了）
+                SetSnapshotVisible(true);
                 SnapshotBadgeText.Text = BadgeFor(snap.Id);
                 SnapshotTitleText.Text = snap.Id;
-
-                var points = wiki?.Highlights?.Take(2).ToList() ?? new List<string>();
-                SnapshotIntroText.Text = points.Count > 0
-                    ? string.Join("；", points)
-                    : "预览版本，具体改动见 Wiki。";
-                SnapshotIntroText.Visibility = Visibility.Visible;
-
-                var date = snap.ReleaseTime == default ? "" : $"发布于 {snap.ReleaseTime:yyyy-MM-dd HH:mm}";
+                SnapshotPlaceholderText.Text = snap.Id;
+                SnapshotIntroText.Text = "正在从 Wiki 获取改动要点…";
                 SnapshotMetaText.Text = date;
-
-                _snapshotUrl = wiki?.Url ?? WikiVersionService.PageUrl(snap.Id);
+                _snapshotUrl = WikiVersionService.PageUrl(snap.Id);
                 SnapshotOpenButton.IsEnabled = true;
                 SnapshotInstallButton.IsEnabled = true;
 
-                if (!string.IsNullOrEmpty(wiki?.ImageUrl))
-                {
-                    var img = await ModrinthService.LoadImageAsync(wiki!.ImageUrl);
-                    if (img != null) SnapshotImage.Source = img;
-                }
+                // Wiki 要点 + 配图后台补
+                _ = LoadSnapshotExtrasAsync(snap.Id);
             }
             catch
             {
-                SnapshotCard.Visibility = Visibility.Collapsed;
+                SetSnapshotVisible(false);
             }
+        }
+
+        /// <summary>Wiki 的要点与配图是后补的，慢也不影响卡片先显示。</summary>
+        private async Task LoadSnapshotExtrasAsync(string versionId)
+        {
+            try
+            {
+                var wiki = await WikiVersionService.GetAsync(versionId);
+
+                var points = wiki?.Highlights?.Take(2).ToList() ?? new List<string>();
+                if (points.Count > 0)
+                {
+                    var text = string.Join("；", points);
+                    DispatcherQueue.TryEnqueue(() => SnapshotIntroText.Text = text);
+                }
+                else
+                {
+                    DispatcherQueue.TryEnqueue(() => SnapshotIntroText.Text = "预览版本，具体改动见 Wiki。");
+                }
+
+                if (!string.IsNullOrEmpty(wiki?.Url))
+                    _snapshotUrl = wiki.Url;
+
+                if (!string.IsNullOrEmpty(wiki?.ImageUrl))
+                    await LoadImageIntoAsync(wiki!.ImageUrl, SnapshotImage);
+            }
+            catch { }
         }
 
         private static string BadgeFor(string versionId)
@@ -402,19 +457,30 @@ namespace WinUi3_Minecraft_Launcher
             RenderUpdateItems();
         }
 
+        /// <summary>
+        /// 快照卡有没有内容决定正式版占半栏还是整行。
+        /// 接口不给快照时，右边留一个大空洞很难看，干脆让正式版铺满。
+        /// </summary>
+        private void SetSnapshotVisible(bool visible)
+        {
+            SnapshotCard.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+            Grid.SetColumnSpan(ReleaseCard, visible ? 1 : 2);
+        }
+
         private async Task FillSnapshotAsync(NewsCardInfo? card)
         {
             if (card == null)
             {
-                SnapshotCard.Visibility = Visibility.Collapsed;
+                SetSnapshotVisible(false);
                 return;
             }
 
-            SnapshotCard.Visibility = Visibility.Visible;
+            SetSnapshotVisible(true);
             _snapshotUrl = string.IsNullOrEmpty(card.OfficialLink) ? WikiVersionService.PageUrl(card.VersionId) : card.OfficialLink;
             SnapshotInstallButton.IsEnabled = !string.IsNullOrEmpty(card.VersionId);
             SnapshotBadgeText.Text = card.TypeBadge;
             SnapshotTitleText.Text = string.IsNullOrEmpty(card.Title) ? card.VersionId : card.Title;
+            SnapshotPlaceholderText.Text = card.VersionId ?? "";
             SnapshotIntroText.Text = card.Intro;
 
             var meta = $"Minecraft {card.VersionId}";
@@ -424,10 +490,7 @@ namespace WinUi3_Minecraft_Launcher
             SnapshotOpenButton.IsEnabled = !string.IsNullOrEmpty(card.OfficialLink);
 
             if (!string.IsNullOrEmpty(card.ImageUrl))
-            {
-                var img = await ModrinthService.LoadImageAsync(card.ImageUrl);
-                if (img != null) SnapshotImage.Source = img;
-            }
+                _ = LoadImageIntoAsync(card.ImageUrl, SnapshotImage);
         }
 
         // ---------------- 交互 ----------------
@@ -436,9 +499,221 @@ namespace WinUi3_Minecraft_Launcher
 
         private async void RetryNews_Click(object sender, RoutedEventArgs e) => await LoadNewsAsync(true);
 
-        private void ReleaseOfficial_Click(object sender, RoutedEventArgs e) => OpenUrl(_release?.OfficialLink);
+        /// <summary>
+        /// 离谱功能：启动基岩版。基岩版是商店里的 UWP 应用，这里只负责找包、拉起来。
+        /// </summary>
+        private async void LaunchBedrock_Click(object sender, RoutedEventArgs e)
+            => await LaunchBedrockFlowAsync(sender as Button);
 
-        private void ReleaseWiki_Click(object sender, RoutedEventArgs e) => OpenUrl(_release?.WikiLink);
+        private async Task LaunchBedrockFlowAsync(Button? trigger)
+        {
+            if (trigger != null) trigger.IsEnabled = false;
+
+            try
+            {
+                var list = await BedrockService.DetectAsync();
+
+                if (list.Count == 0)
+                {
+                    var r = await ShowBedrockDialogAsync(
+                        "没找到基岩版",
+                        "这台电脑上没有安装 Minecraft 基岩版（Windows 版）。\n\n" +
+                        "基岩版是微软商店里的独立应用，WML 只能把它拉起来，没法替你安装。\n" +
+                        "装好之后回到这里点一下就能启动。",
+                        primary: "打开微软商店");
+                    if (r == ContentDialogResult.Primary) BedrockService.OpenStore();
+                    return;
+                }
+
+                BedrockInstall? target = null;
+
+                if (list.Count == 1)
+                {
+                    target = list[0];
+                }
+                else
+                {
+                    // 正式 + 预览都装了，让用户自己挑
+                    var combo = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, SelectedIndex = 0 };
+                    foreach (var item in list)
+                        combo.Items.Add(new ComboBoxItem
+                        {
+                            Content = string.IsNullOrEmpty(item.Version)
+                                ? item.DisplayName
+                                : $"{item.DisplayName}　{item.Version}",
+                            Tag = item
+                        });
+
+                    var pick = new ContentDialog
+                    {
+                        Title = "要启动哪一个",
+                        Content = combo,
+                        PrimaryButtonText = "启动",
+                        CloseButtonText = "取消",
+                        DefaultButton = ContentDialogButton.Primary,
+                        XamlRoot = this.XamlRoot
+                    };
+
+                    if (await pick.ShowAsync() != ContentDialogResult.Primary) return;
+                    if (combo.SelectedItem is ComboBoxItem selected && selected.Tag is BedrockInstall picked)
+                        target = picked;
+                }
+
+                if (target == null) return;
+
+                var (ok, message) = BedrockService.Launch(target);
+                if (ok)
+                {
+                    NewsStatusText.Text = $"已请求启动 {target.DisplayName}，首次打开可能要等几秒。";
+                }
+                else
+                {
+                    await ShowBedrockDialogAsync("启动失败", message);
+                }
+            }
+            catch (Exception ex)
+            {
+                LogService.Warn($"[Bedrock] 启动流程异常：{ex.Message}");
+                await ShowBedrockDialogAsync("启动失败", ex.Message);
+            }
+            finally
+            {
+                if (trigger != null) trigger.IsEnabled = true;
+            }
+        }
+
+        private async Task<ContentDialogResult> ShowBedrockDialogAsync(
+            string title, string message, string primary = "", string close = "知道了")
+        {
+            var dialog = new ContentDialog
+            {
+                Title = title,
+                Content = new ScrollViewer
+                {
+                    MaxHeight = 400,
+                    Content = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap }
+                },
+                XamlRoot = this.XamlRoot
+            };
+
+            if (!string.IsNullOrEmpty(primary)) dialog.PrimaryButtonText = primary;
+            dialog.CloseButtonText = close;
+
+            try { return await dialog.ShowAsync(); }
+            catch { return ContentDialogResult.None; }
+        }
+
+        // ---------------- 工作台布局 ----------------
+
+        private bool _workbenchMode;
+        private bool _bedrockEdition;
+
+        /// <summary>
+        /// 工作台模式：主页左边立起一列（账户卡 + 版本卡），右边照旧是新闻；
+        /// 经典模式把这一列宽度收成 0，整页和以前一模一样。切换只改宽度和可见性，页面不重建。
+        /// </summary>
+        private void ApplyWorkbenchLayout()
+        {
+            try
+            {
+                // 优先用主窗口记着的模式（设置页刚切完，配置可能还没落盘）
+                _workbenchMode = MainWindow.CurrentUiMode >= 0
+                    ? MainWindow.CurrentUiMode == 1
+                    : ConfigService.Load().UiMode == 1;
+
+                WorkbenchColumn.Width = _workbenchMode ? new GridLength(340) : new GridLength(0);
+                WorkbenchLeftPanel.Visibility = _workbenchMode ? Visibility.Visible : Visibility.Collapsed;
+                HomeFooter.Visibility = _workbenchMode ? Visibility.Collapsed : Visibility.Visible;
+
+                if (_workbenchMode)
+                {
+                    RefreshWorkbenchAccount();
+                    RefreshWorkbenchVersion();
+                }
+            }
+            catch (Exception ex)
+            {
+                LogService.Warn($"[UI] 工作台布局应用失败：{ex.Message}");
+            }
+        }
+
+        /// <summary>主窗口切模式时直接喊一声，不用等导航。</summary>
+        public void RefreshWorkbenchLayout() => ApplyWorkbenchLayout();
+
+        private void RefreshWorkbenchAccount()
+        {
+            if (!_workbenchMode || WorkbenchPlayerName == null) return;
+
+            try
+            {
+                var acc = AccountService.Current;
+                WorkbenchPlayerName.Text = string.IsNullOrWhiteSpace(acc.Username) ? "未登录" : acc.Username;
+                WorkbenchAccountType.Text = AccountService.GetTypeDisplayName();
+
+                var src = (App.MainWindow as MainWindow)?.TryGetAvatarSource();
+                WorkbenchAvatarImage.Source = src;
+                WorkbenchAvatarImage.Visibility = src != null ? Visibility.Visible : Visibility.Collapsed;
+                WorkbenchDefaultAvatarIcon.Visibility = src != null ? Visibility.Collapsed : Visibility.Visible;
+            }
+            catch { }
+        }
+
+        private void RefreshWorkbenchVersion()
+        {
+            if (WorkbenchVersionText == null) return;
+
+            try
+            {
+                var name = ConfigService.Load().ActiveVersionName;
+                WorkbenchVersionText.Text = string.IsNullOrEmpty(name) ? "未选择版本" : name;
+            }
+            catch { }
+        }
+
+        private void WorkbenchAccount_Tapped(object sender, TappedRoutedEventArgs e)
+        {
+            (App.MainWindow as MainWindow)?.OpenAccountDialog();
+        }
+
+        private void WorkbenchInstanceManager_Click(object sender, RoutedEventArgs e)
+        {
+            (App.MainWindow as MainWindow)?.OpenInstanceManager();
+        }
+
+        /// <summary>Java 版 / 基岩版 两个小胶囊，选中那个是蓝底白字。</summary>
+        private void WorkbenchEdition_Click(object sender, RoutedEventArgs e)
+        {
+            _bedrockEdition = (sender as FrameworkElement)?.Tag as string == "Bedrock";
+
+            var accent = new SolidColorBrush(Color.FromArgb(0xFF, 0x00, 0x78, 0xD4));
+            var clear = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+            var white = new SolidColorBrush(Microsoft.UI.Colors.White);
+            var gray = new SolidColorBrush(Color.FromArgb(0xCC, 0x90, 0x90, 0x90));
+
+            WorkbenchJavaChip.Background = _bedrockEdition ? clear : accent;
+            WorkbenchBedrockChip.Background = _bedrockEdition ? accent : clear;
+            WorkbenchJavaChip.Foreground = _bedrockEdition ? gray : white;
+            WorkbenchBedrockChip.Foreground = _bedrockEdition ? white : gray;
+
+            WorkbenchLaunchButton.Content = _bedrockEdition ? "启动基岩版" : "启动游戏";
+        }
+
+        private async void WorkbenchLaunch_Click(object sender, RoutedEventArgs e)
+        {
+            if (_bedrockEdition)
+            {
+                await LaunchBedrockFlowAsync(sender as Button);
+                return;
+            }
+
+            (App.MainWindow as MainWindow)?.TriggerLaunch();
+        }
+
+        private void ReleaseWiki_Click(object sender, RoutedEventArgs e)
+        {
+            // R wiki：优先 Wiki 页面，没给就退回官方更新日志
+            OpenUrl(_release?.WikiLink ?? _release?.OfficialLink);
+        }
 
         private void SnapshotOpen_Click(object sender, RoutedEventArgs e) => OpenUrl(_snapshotUrl ?? _snapshot?.OfficialLink);
 

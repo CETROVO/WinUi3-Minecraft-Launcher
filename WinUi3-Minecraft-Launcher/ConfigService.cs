@@ -321,6 +321,7 @@ namespace WinUi3_Minecraft_Launcher
                         case "OfflineSkinSlim": config.OfflineSkinSlim = bool.Parse(val); break;
                         case "AppTheme": config.AppTheme = int.TryParse(val, out var appTheme) ? Math.Clamp(appTheme, 0, 2) : 0; break;
                         case "ThemeColorIndex": config.ThemeColorIndex = int.Parse(val); break;
+                        case "UiMode": config.UiMode = int.TryParse(val, out var uiMode) ? Math.Clamp(uiMode, 0, 1) : 0; break;
                         case "BackgroundImagePath": config.BackgroundImagePath = val; break;
                         case "BackgroundImageOpacity": config.BackgroundImageOpacity = double.Parse(val); break;
                         case "AccountType": config.AccountType = Enum.Parse<AccountType>(val); break;
@@ -374,13 +375,13 @@ namespace WinUi3_Minecraft_Launcher
 
         public static void Save(AppConfig config)
         {
-            lock (SaveGate)
+          lock (SaveGate)
+          {
+            try
             {
-                try
-                {
-                    Directory.CreateDirectory(ConfigDir);
+                Directory.CreateDirectory(ConfigDir);
 
-                    var lines = new List<string>
+                var lines = new List<string>
                 {
                     "[Launcher]",
                     $"LauncherSystemUpdate={(config.LauncherSystemUpdate == 1 ? ":1" : ":2")}",
@@ -424,6 +425,7 @@ namespace WinUi3_Minecraft_Launcher
                     $"OfflineSkinSlim={config.OfflineSkinSlim}",
                     $"AppTheme={config.AppTheme}",
                     $"ThemeColorIndex={config.ThemeColorIndex}",
+                    $"UiMode={config.UiMode}",
                     $"BackgroundImagePath={config.BackgroundImagePath}",
                     $"BackgroundImageOpacity={config.BackgroundImageOpacity}",
                     "",
@@ -436,13 +438,13 @@ namespace WinUi3_Minecraft_Launcher
                     $"AccountRefreshToken={config.AccountRefreshToken}"
                 };
 
-                    // 原子写：先落临时文件再整体替换，写到一半崩溃也不会留下半截配置
-                    var tmp = ConfigPath + ".tmp";
-                    File.WriteAllLines(tmp, lines);
-                    File.Move(tmp, ConfigPath, true);
-                }
-                catch { }
+                // 原子写：先落临时文件再整体替换，写到一半崩溃也不会留下半截配置
+                var tmp = ConfigPath + ".tmp";
+                File.WriteAllLines(tmp, lines);
+                File.Move(tmp, ConfigPath, true);
             }
+            catch { }
+          }
         }
 
         public static AppState LoadState()
@@ -467,24 +469,24 @@ namespace WinUi3_Minecraft_Launcher
 
         public static void SaveState(AppState state)
         {
-            lock (SaveGate)
+          lock (SaveGate)
+          {
+            try
             {
-                try
-                {
-                    Directory.CreateDirectory(ConfigDir);
+                Directory.CreateDirectory(ConfigDir);
 
-                    // 🚨 窗口位置不再持久化
-                    state.WindowX = 0;
-                    state.WindowY = 0;
+                // 🚨 窗口位置不再持久化
+                state.WindowX = 0;
+                state.WindowY = 0;
 
-                    var json = JsonSerializer.Serialize(state, JsonOpts);
+                var json = JsonSerializer.Serialize(state, JsonOpts);
 
-                    var tmp = StatePath + ".tmp";
-                    File.WriteAllText(tmp, json);
-                    File.Move(tmp, StatePath, true);
-                }
-                catch { }
+                var tmp = StatePath + ".tmp";
+                File.WriteAllText(tmp, json);
+                File.Move(tmp, StatePath, true);
             }
+            catch { }
+          }
         }
     }
 }

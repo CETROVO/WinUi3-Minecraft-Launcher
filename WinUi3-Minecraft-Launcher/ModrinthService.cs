@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.IO;
@@ -537,20 +538,87 @@ namespace WinUi3_Minecraft_Launcher
         // ---------- 图标 ----------
 
         /// <summary>把图片下成内存流再给 BitmapImage，绕开 UriSource 的玄学失败。</summary>
-        public static async Task<Microsoft.UI.Xaml.Media.Imaging.BitmapImage?> LoadImageAsync(string url, CancellationToken ct = default)
+        // 图片三级缓存：内存 → 磁盘 → 网络。同一 URL 并发只发一次请求。
+        private static readonly ConcurrentDictionary<string, Microsoft.UI.Xaml.Media.Imaging.BitmapImage> ImageCache = new();
+        private static readonly ConcurrentDictionary<string, Task<Microsoft.UI.Xaml.Media.Imaging.BitmapImage?>> ImageInflight = new();
+
+        private static string ImageCacheDir => Path.Combine(AppPaths.Root, "Cache", "images");
+
+        // 图片单独一个带浏览器 UA 的客户端：Wiki 的 Special:FilePath 会拦启动器 UA（直接 403），
+        // Modrinth 的 CDN 也认浏览器头，图片走这个不吃亏。
+        private static readonly HttpClient ImageHttp = CreateImageClient();
+
+        private static HttpClient CreateImageClient()
+        {
+            var c = new HttpClient(new HttpClientHandler { AllowAutoRedirect = true })
+            {
+                Timeout = TimeSpan.FromSeconds(30)
+            };
+            c.DefaultRequestHeaders.UserAgent.ParseAdd(
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
+            c.DefaultRequestHeaders.TryAddWithoutValidation("Accept", "image/avif,image/webp,image/apng,image/*,*/*;q=0.8");
+            return c;
+        }
+
+        public static async Task<Microsoft.UI.Xaml.Media.Imaging.BitmapImage?> LoadImageAsync(
+            string url, CancellationToken ct = default, int decodeWidth = 800)
         {
             if (string.IsNullOrWhiteSpace(url)) return null;
+
+            if (ImageCache.TryGetValue(url, out var memHit)) return memHit;
+            if (ImageInflight.TryGetValue(url, out var running)) return await running;
+
+            var task = LoadImageCoreAsync(url, ct, decodeWidth);
+            ImageInflight[url] = task;
+            try { return await task; }
+            finally { ImageInflight.TryRemove(url, out _); }
+        }
+
+        private static async Task<Microsoft.UI.Xaml.Media.Imaging.BitmapImage?> LoadImageCoreAsync(
+            string url, CancellationToken ct, int decodeWidth)
+        {
             try
             {
-                var bytes = await Http.GetByteArrayAsync(url, ct);
-                if (bytes.Length == 0) return null;
+                Directory.CreateDirectory(ImageCacheDir);
+                var file = Path.Combine(ImageCacheDir, Sha1Hex(url) + ".img");
+
+                byte[]? bytes = null;
+                try
+                {
+                    if (File.Exists(file) && new FileInfo(file).Length > 0)
+                        bytes = await File.ReadAllBytesAsync(file, ct);
+                }
+                catch { }
+
+                if (bytes == null || bytes.Length == 0)
+                {
+                    bytes = await ImageHttp.GetByteArrayAsync(url, ct);
+                    if (bytes.Length == 0) return null;
+
+                    // 落盘失败无所谓，下次再下
+                    try { await File.WriteAllBytesAsync(file, bytes, ct); } catch { }
+                }
 
                 var bmp = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage();
+                // 卡片图最大也就几百像素宽，别整张原图解码进内存
+                if (decodeWidth > 0) bmp.DecodePixelWidth = decodeWidth;
+
                 using var ms = new MemoryStream(bytes);
                 await bmp.SetSourceAsync(ms.AsRandomAccessStream());
+
+                ImageCache[url] = bmp;
                 return bmp;
             }
             catch { return null; }
+        }
+
+        private static string Sha1Hex(string text)
+        {
+            using var sha = SHA1.Create();
+            var hash = sha.ComputeHash(Encoding.UTF8.GetBytes(text));
+            var sb = new StringBuilder(hash.Length * 2);
+            foreach (var b in hash) sb.Append(b.ToString("x2"));
+            return sb.ToString();
         }
 
         /// <summary>批量给列表项灌图标，限制并发，别一次把 CDN 打穿。</summary>

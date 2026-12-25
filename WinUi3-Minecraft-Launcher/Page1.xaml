@@ -10,13 +10,109 @@
     Background="Transparent">
 
     <Grid Padding="20,0,20,0" UseLayoutRounding="True">
+        <Grid.ColumnDefinitions>
+            <!-- 经典模式：宽度 0，整页照旧；工作台模式：340，左边立起一列 -->
+            <ColumnDefinition x:Name="WorkbenchColumn" Width="0" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
+        <!-- 工作台模式左列：账户卡 + 版本/启动卡 -->
+        <Grid x:Name="WorkbenchLeftPanel" Grid.Column="0" Grid.Row="0" Grid.RowSpan="2"
+              Width="340" Visibility="Collapsed" Padding="0,20,20,20">
+            <StackPanel Spacing="14" VerticalAlignment="Top">
+
+                <!-- 账户卡：点头像区域换账户 -->
+                <Border Background="{ThemeResource LiquidGlassBrush}" CornerRadius="16" BorderThickness="1"
+                        BorderBrush="{ThemeResource LiquidGlassEdgeBrush}" Padding="14" Tag="glass"
+                        Tapped="WorkbenchAccount_Tapped" Translation="0,0,24">
+<Border.Shadow>
+<ThemeShadow />
+</Border.Shadow>
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <Border Width="46" Height="46" CornerRadius="23" VerticalAlignment="Center"
+                                Background="{ThemeResource ControlFillColorDefaultBrush}">
+                            <Grid>
+                                <FontIcon x:Name="WorkbenchDefaultAvatarIcon" Glyph="&#xE77B;" FontSize="20"
+                                          Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <Image x:Name="WorkbenchAvatarImage" Stretch="UniformToFill" Visibility="Collapsed" />
+                            </Grid>
+                        </Border>
+
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
+                            <TextBlock x:Name="WorkbenchPlayerName" Text="未登录" FontSize="15" FontWeight="SemiBold"
+                                       TextTrimming="CharacterEllipsis"
+                                       Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                            <TextBlock x:Name="WorkbenchAccountType" Text="离线账户" FontSize="12"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <!-- 版本卡：Java / 基岩 切换 + 版本名 + 启动 -->
+                <Border Background="{ThemeResource LiquidGlassBrush}" CornerRadius="16" BorderThickness="1"
+                        BorderBrush="{ThemeResource LiquidGlassEdgeBrush}" Padding="14" Tag="glass" Translation="0,0,24">
+<Border.Shadow>
+<ThemeShadow />
+</Border.Shadow>
+                    <StackPanel Spacing="12">
+
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <Button x:Name="WorkbenchJavaChip" Grid.Column="0" Click="WorkbenchEdition_Click" Tag="Java"
+                                    Height="26" Padding="12,0" CornerRadius="13" Background="#0078D4"
+                                    Foreground="White" BorderThickness="0">
+                                <TextBlock Text="Java 版" FontSize="12" />
+                            </Button>
+                            <Button x:Name="WorkbenchBedrockChip" Grid.Column="1" Click="WorkbenchEdition_Click"
+                                    Tag="Bedrock" Height="26" Padding="12,0" Margin="6,0,0,0" CornerRadius="13"
+                                    Background="Transparent" BorderThickness="0">
+                                <TextBlock Text="基岩版" FontSize="12" />
+                            </Button>
+
+                            <Button Grid.Column="3" Click="WorkbenchInstanceManager_Click" Height="26" Padding="10,0"
+                                    CornerRadius="4" Background="Transparent" BorderThickness="0"
+                                    ToolTipService.ToolTip="实例管理">
+                                <FontIcon Glyph="&#xE7B8;" FontSize="13"
+                                          Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            </Button>
+                        </Grid>
+
+                        <Button Click="OpenVersionSelect_Click" HorizontalAlignment="Stretch" Background="Transparent"
+                                BorderThickness="0" Padding="0" HorizontalContentAlignment="Left">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <TextBlock x:Name="WorkbenchVersionText" Text="未选择版本" FontSize="16"
+                                           FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                           Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                                <FontIcon Glyph="&#xE70D;" FontSize="10" VerticalAlignment="Center"
+                                          Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            </StackPanel>
+                        </Button>
+
+                        <Button x:Name="WorkbenchLaunchButton" Content="启动游戏" Click="WorkbenchLaunch_Click"
+                                HorizontalAlignment="Stretch" Height="48" CornerRadius="8" Background="#0078D4"
+                                Foreground="White" FontSize="17" FontWeight="Bold" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </Grid>
+
         <!-- 顶部 -->
-        <Grid Grid.Row="0" Margin="0,0,0,12">
+        <Grid Grid.Column="1" Grid.Row="0" Margin="0,0,0,12">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
@@ -40,119 +136,166 @@
         </Grid>
 
         <!-- 内容区：滚动内容 + 固定底栏 -->
-        <Grid Grid.Row="1">
+        <Grid Grid.Column="1" Grid.Row="1">
             <ScrollViewer x:Name="NewsScroll" VerticalScrollBarVisibility="Auto" Padding="0,0,0,80">
                 <StackPanel Spacing="14">
 
-                    <!-- 最新正式版 -->
-                    <Border x:Name="ReleaseCard" Background="#12FFFFFF" CornerRadius="10" Visibility="Collapsed"
-                            BorderThickness="1" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}">
-                        <Grid>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                            </Grid.RowDefinitions>
+                    <!-- 版本概览：左「最新正式版」 / 右「最新快照」 -->
+                    <Grid ColumnSpacing="14">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
 
-                            <Grid Grid.Row="0" Height="230">
-                                <Image x:Name="ReleaseImage" Stretch="UniformToFill" />
-                                <Border VerticalAlignment="Bottom" Height="120">
-                                    <Border.Background>
-                                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                            <GradientStop Color="#00000000" Offset="0" />
-                                            <GradientStop Color="#E6101010" Offset="1" />
-                                        </LinearGradientBrush>
-                                    </Border.Background>
-                                </Border>
+                        <!-- 最新正式版 -->
+                        <Border x:Name="ReleaseCard" Tag="glass" Translation="0,0,24" Grid.Column="0" Grid.ColumnSpan="2" Background="{ThemeResource LiquidGlassBrush}" CornerRadius="16"
+                                Visibility="Collapsed" BorderThickness="1"
+                                BorderBrush="{ThemeResource LiquidGlassEdgeBrush}">
+<Border.Shadow>
+<ThemeShadow />
+</Border.Shadow>
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
 
-                                <StackPanel VerticalAlignment="Bottom" Margin="20,0,20,16" Spacing="6">
-                                    <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <Border Background="#0078D4" CornerRadius="4" Padding="8,2">
-                                            <TextBlock x:Name="ReleaseBadgeText" Text="正式版" FontSize="11" Foreground="White" />
-                                        </Border>
-                                        <TextBlock x:Name="ReleaseTitleText" Text="" FontSize="22" FontWeight="Bold"
-                                                   Foreground="White" VerticalAlignment="Center" />
+                                <Grid Grid.Row="0" Height="200">
+                                    <!-- 占位：图没到之前先给一块渐变 + 大版本号，别让卡片空着 -->
+                                    <Border x:Name="ReleasePlaceholder">
+                                        <Border.Background>
+                                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                                <GradientStop Color="#1E3A8A" Offset="0" />
+                                                <GradientStop Color="#111827" Offset="1" />
+                                            </LinearGradientBrush>
+                                        </Border.Background>
+                                        <TextBlock x:Name="ReleasePlaceholderText" Text="" FontSize="44" FontWeight="Bold"
+                                                   Foreground="White" Opacity="0.16"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+                                    <Image x:Name="ReleaseImage" Stretch="UniformToFill" Opacity="0" />
+                                    <Border VerticalAlignment="Bottom" Height="110">
+                                        <Border.Background>
+                                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                                <GradientStop Color="#00000000" Offset="0" />
+                                                <GradientStop Color="#E6101010" Offset="1" />
+                                            </LinearGradientBrush>
+                                        </Border.Background>
+                                    </Border>
+
+                                    <StackPanel VerticalAlignment="Bottom" Margin="16,0,16,12" Spacing="5">
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <Border Background="#0078D4" CornerRadius="4" Padding="8,2">
+                                                <TextBlock x:Name="ReleaseBadgeText" Text="正式版" FontSize="11" Foreground="White" />
+                                            </Border>
+                                            <TextBlock x:Name="ReleaseTitleText" Text="" FontSize="20" FontWeight="Bold"
+                                                       Foreground="White" VerticalAlignment="Center"
+                                                       TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                        <TextBlock x:Name="ReleaseIntroText" Text="" FontSize="12" Foreground="#E8FFFFFF"
+                                                   TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
                                     </StackPanel>
-                                    <TextBlock x:Name="ReleaseIntroText" Text="" FontSize="13" Foreground="#E8FFFFFF"
-                                               TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis" />
-                                </StackPanel>
-                            </Grid>
+                                </Grid>
 
-                            <Grid Grid.Row="1" Padding="20,12" ColumnSpacing="10">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-
-                                <TextBlock x:Name="ReleaseMetaText" Grid.Column="0" Text="" FontSize="12"
-                                           VerticalAlignment="Center"
+                                <TextBlock x:Name="ReleaseMetaText" Grid.Row="1" Text="" FontSize="12" Margin="16,10,16,0"
+                                           TextTrimming="CharacterEllipsis"
                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
 
-                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-                                    <Button x:Name="ReleaseOfficialButton" Click="ReleaseOfficial_Click" Height="30"
-                                            Padding="14,0" CornerRadius="4">
-                                        <TextBlock Text="更新日志" FontSize="12" />
-                                    </Button>
+                                <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8" Margin="16,10,16,14">
                                     <Button x:Name="ReleaseWikiButton" Click="ReleaseWiki_Click" Height="30"
-                                            Padding="14,0" CornerRadius="4">
-                                        <TextBlock Text="Wiki" FontSize="12" />
+                                            Padding="10,0" CornerRadius="4">
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <Border Background="#0078D4" CornerRadius="3" Padding="5,1" VerticalAlignment="Center">
+                                                <TextBlock Text="R" FontSize="10" FontWeight="Bold" Foreground="White" />
+                                            </Border>
+                                            <TextBlock Text="Wiki" FontSize="12" />
+                                        </StackPanel>
                                     </Button>
                                     <Button x:Name="ReleaseInstallButton" Click="ReleaseInstall_Click" Height="30"
-                                            Padding="16,0" CornerRadius="4" Background="#0078D4">
+                                            Padding="14,0" CornerRadius="4" Background="#0078D4">
                                         <TextBlock Text="安装此版本" FontSize="12" Foreground="White" />
                                     </Button>
                                 </StackPanel>
                             </Grid>
-                        </Grid>
-                    </Border>
+                        </Border>
 
-                    <!-- 最新快照（接口没给就隐藏） -->
-                    <Border x:Name="SnapshotCard" Background="#10FFFFFF" CornerRadius="10" Visibility="Collapsed"
-                            BorderThickness="1" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
-                            Padding="16">
-                        <Grid ColumnSpacing="16">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
+                        <!-- 最新快照（接口没给就隐藏） -->
+                        <Border x:Name="SnapshotCard" Tag="glass" Translation="0,0,24" Grid.Column="1" Background="{ThemeResource LiquidGlassBrush}" CornerRadius="16"
+                                Visibility="Collapsed" BorderThickness="1"
+                                BorderBrush="{ThemeResource LiquidGlassEdgeBrush}">
+<Border.Shadow>
+<ThemeShadow />
+</Border.Shadow>
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
 
-                            <Border Grid.Column="0" Width="150" Height="86" CornerRadius="8"
-                                    Background="{ThemeResource ControlFillColorDefaultBrush}">
-                                <Image x:Name="SnapshotImage" Stretch="UniformToFill" />
-                            </Border>
-
-                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="6">
-                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <Border Background="#F7630C" CornerRadius="4" Padding="8,2">
-                                        <TextBlock x:Name="SnapshotBadgeText" Text="快照版" FontSize="11" Foreground="White" />
+                                <Grid Grid.Row="0" Height="200">
+                                    <Border x:Name="SnapshotPlaceholder">
+                                        <Border.Background>
+                                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                                <GradientStop Color="#7C2D12" Offset="0" />
+                                                <GradientStop Color="#111827" Offset="1" />
+                                            </LinearGradientBrush>
+                                        </Border.Background>
+                                        <TextBlock x:Name="SnapshotPlaceholderText" Text="" FontSize="40" FontWeight="Bold"
+                                                   Foreground="White" Opacity="0.16"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
                                     </Border>
-                                    <TextBlock x:Name="SnapshotTitleText" Text="" FontSize="17" FontWeight="Bold"
-                                               VerticalAlignment="Center"
-                                               Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
-                                </StackPanel>
-                                <TextBlock x:Name="SnapshotIntroText" Text="" FontSize="12" TextWrapping="Wrap"
-                                           MaxLines="3" TextTrimming="CharacterEllipsis"
-                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                <TextBlock x:Name="SnapshotMetaText" Text="" FontSize="11"
-                                           Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
-                            </StackPanel>
+                                    <Image x:Name="SnapshotImage" Stretch="UniformToFill" Opacity="0" />
+                                    <Border VerticalAlignment="Bottom" Height="110">
+                                        <Border.Background>
+                                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                                <GradientStop Color="#00000000" Offset="0" />
+                                                <GradientStop Color="#E6101010" Offset="1" />
+                                            </LinearGradientBrush>
+                                        </Border.Background>
+                                    </Border>
 
-                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                <Button x:Name="SnapshotOpenButton" Click="SnapshotOpen_Click" Height="30"
-                                        Padding="14,0" CornerRadius="4">
-                                    <TextBlock Text="更新内容" FontSize="12" />
-                                </Button>
-                                <Button x:Name="SnapshotInstallButton" Click="SnapshotInstall_Click" Height="30"
-                                        Padding="14,0" CornerRadius="4" Background="#0078D4">
-                                    <TextBlock Text="安装" FontSize="12" Foreground="White" />
-                                </Button>
-                            </StackPanel>
-                        </Grid>
-                    </Border>
+                                    <StackPanel VerticalAlignment="Bottom" Margin="16,0,16,12" Spacing="5">
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <Border Background="#F7630C" CornerRadius="4" Padding="8,2">
+                                                <TextBlock x:Name="SnapshotBadgeText" Text="快照版" FontSize="11" Foreground="White" />
+                                            </Border>
+                                            <TextBlock x:Name="SnapshotTitleText" Text="" FontSize="20" FontWeight="Bold"
+                                                       Foreground="White" VerticalAlignment="Center"
+                                                       TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                        <TextBlock x:Name="SnapshotIntroText" Text="" FontSize="12" Foreground="#E8FFFFFF"
+                                                   TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                </Grid>
+
+                                <TextBlock x:Name="SnapshotMetaText" Grid.Row="1" Text="" FontSize="11" Margin="16,10,16,0"
+                                           TextTrimming="CharacterEllipsis"
+                                           Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+
+                                <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8" Margin="16,10,16,14">
+                                    <Button x:Name="SnapshotOpenButton" Click="SnapshotOpen_Click" Height="30"
+                                            Padding="10,0" CornerRadius="4">
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <Border Background="#F7630C" CornerRadius="3" Padding="5,1" VerticalAlignment="Center">
+                                                <TextBlock Text="SN" FontSize="10" FontWeight="Bold" Foreground="White" />
+                                            </Border>
+                                            <TextBlock Text="Wiki" FontSize="12" />
+                                        </StackPanel>
+                                    </Button>
+                                    <Button x:Name="SnapshotInstallButton" Click="SnapshotInstall_Click" Height="30"
+                                            Padding="14,0" CornerRadius="4" Background="#0078D4">
+                                        <TextBlock Text="安装此版本" FontSize="12" Foreground="White" />
+                                    </Button>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                    </Grid>
 
                     <!-- 版本信息 -->
-                    <Border x:Name="VersionInfoCard" Background="#0CFFFFFF" CornerRadius="10" Visibility="Collapsed"
-                            BorderThickness="1" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
+                    <Border x:Name="VersionInfoCard" Background="{ThemeResource LiquidGlassBrush}" CornerRadius="16" Visibility="Collapsed"
+                            BorderThickness="1" BorderBrush="{ThemeResource LiquidGlassEdgeBrush}"
                             Padding="16,14">
                         <StackPanel Spacing="14">
                             <TextBlock Text="版本信息" FontSize="14" FontWeight="SemiBold"
@@ -205,9 +348,12 @@
                     </Border>
 
                     <!-- 本次更新（中文 Minecraft Wiki） -->
-                    <Border x:Name="UpdateCard" Background="#0CFFFFFF" CornerRadius="10" Visibility="Collapsed"
-                            BorderThickness="1" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
+                    <Border x:Name="UpdateCard" Tag="glass" Translation="0,0,24" Background="{ThemeResource LiquidGlassBrush}" CornerRadius="16" Visibility="Collapsed"
+                            BorderThickness="1" BorderBrush="{ThemeResource LiquidGlassEdgeBrush}"
                             Padding="16,14">
+<Border.Shadow>
+<ThemeShadow />
+</Border.Shadow>
                         <StackPanel Spacing="12">
                             <Grid>
                                 <Grid.ColumnDefinitions>
@@ -240,9 +386,12 @@
                     </Border>
 
                     <!-- 往期更新 -->
-                    <Border x:Name="HistoryCard" Background="#0CFFFFFF" CornerRadius="10" Visibility="Collapsed"
-                            BorderThickness="1" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
+                    <Border x:Name="HistoryCard" Tag="glass" Translation="0,0,24" Background="{ThemeResource LiquidGlassBrush}" CornerRadius="16" Visibility="Collapsed"
+                            BorderThickness="1" BorderBrush="{ThemeResource LiquidGlassEdgeBrush}"
                             Padding="16,14">
+<Border.Shadow>
+<ThemeShadow />
+</Border.Shadow>
                         <StackPanel Spacing="8">
                             <TextBlock Text="往期更新" FontSize="14" FontWeight="SemiBold"
                                        Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
@@ -270,20 +419,16 @@
                 </StackPanel>
             </ScrollViewer>
 
-            <!-- 固定底栏 -->
-            <Border VerticalAlignment="Bottom" Height="64" Margin="-20,0,-20,0" Padding="20,0">
-                <Border.Background>
-                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                        <GradientStop Color="#00181818" Offset="0" />
-                        <GradientStop Color="#E6181818" Offset="0.45" />
-                        <GradientStop Color="#F2181818" Offset="1" />
-                    </LinearGradientBrush>
-                </Border.Background>
+            <!-- 固定底栏（工作台模式隐藏，当前版本和版本选择已经在左列卡片里了） -->
+            <Border x:Name="HomeFooter" Tag="glass0" VerticalAlignment="Bottom" Height="64" Margin="-20,0,-20,0" Padding="20,0"
+                    Background="{ThemeResource LiquidGlassStrongBrush}" BorderThickness="0,1,0,0"
+                    BorderBrush="{ThemeResource LiquidGlassEdgeBrush}">
 
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
 
@@ -293,7 +438,18 @@
                                Margin="8,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
 
-                    <Button Grid.Column="2" Click="OpenVersionSelect_Click" Height="32" Padding="16,0" CornerRadius="4"
+                    <!-- 离谱功能：把商店里的基岩版也拉起来 -->
+                    <Button x:Name="LaunchBedrockButton" Grid.Column="2" Click="LaunchBedrock_Click" Height="32"
+                            Padding="14,0" Margin="0,0,8,0" CornerRadius="4" VerticalAlignment="Center"
+                            Background="Transparent" BorderThickness="1"
+                            BorderBrush="{ThemeResource LiquidGlassEdgeBrush}">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon Glyph="&#xE768;" FontSize="12" />
+                            <TextBlock Text="基岩版" FontSize="12" />
+                        </StackPanel>
+                    </Button>
+
+                    <Button Grid.Column="3" Click="OpenVersionSelect_Click" Height="32" Padding="16,0" CornerRadius="4"
                             Background="#0078D4" VerticalAlignment="Center">
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <FontIcon Glyph="&#xE8B7;" FontSize="12" Foreground="White" />

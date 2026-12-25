@@ -165,6 +165,7 @@ namespace WinUi3_Minecraft_Launcher
             HookSystemThemeWatcher();
             ApplyPersonalization();
             ApplyFeatureGates();
+            ApplyUiMode();
 
             AccountService.Current.PropertyChanged += (s, e) =>
             {
@@ -609,6 +610,7 @@ namespace WinUi3_Minecraft_Launcher
                 AvatarImage.Source = bitmap;
                 AvatarImage.Visibility = Visibility.Visible;
                 DefaultAvatarIcon.Visibility = Visibility.Collapsed;
+                AvatarUpdated?.Invoke();
             });
         }
 
@@ -619,6 +621,7 @@ namespace WinUi3_Minecraft_Launcher
                 AvatarImage.Visibility = Visibility.Collapsed;
                 AvatarImage.Source = null;
                 DefaultAvatarIcon.Visibility = Visibility.Visible;
+                AvatarUpdated?.Invoke();
             });
         }
 
@@ -1826,7 +1829,105 @@ namespace WinUi3_Minecraft_Launcher
                     : "Page1";
 
             UpdateNavSelection(tag);
+            ApplyGlassToCurrentTree();
         }
+
+        /// <summary>
+        /// 当前界面模式（0=经典，1=现代工作台）。静态是为了让页面不用每次重新读配置文件。
+        /// </summary>
+        public static int CurrentUiMode { get; private set; } = -1;
+
+        /// <summary>
+        /// 两套界面外壳：
+        ///   0 = 经典：左侧 260 侧栏（头像 / 实例管理 / 当前版本 / 启动），主页右侧铺满。
+        ///   1 = 现代工作台：侧栏收起，主页自己切成「左侧账户卡+版本卡 / 右侧新闻」两栏。
+        /// mode 传了就直接用（设置页刚改完，配置可能还没落盘），没传才去读配置。
+        /// </summary>
+        public void ApplyUiMode(int? mode = null)
+        {
+            if (_isClosed) return;
+            if (SidebarPanel == null) return;
+
+            int value;
+            if (mode.HasValue)
+            {
+                value = mode.Value;
+            }
+            else
+            {
+                try { value = ConfigService.Load().UiMode; }
+                catch { value = 0; }
+            }
+
+            var workbench = value == 1;
+            CurrentUiMode = workbench ? 1 : 0;
+
+            SidebarPanel.Visibility = workbench ? Visibility.Collapsed : Visibility.Visible;
+            SidebarColumn.Width = workbench ? new GridLength(0) : new GridLength(260);
+            NavBackdrop.Visibility = workbench ? Visibility.Visible : Visibility.Collapsed;
+
+            // 背景光：玻璃得有东西可采样。现代 UI 给足，经典界面淡一点，免得两张皮。
+            if (WorkbenchGlowLayer != null)
+            {
+                WorkbenchGlowLayer.Visibility = Visibility.Visible;
+                WorkbenchGlowLayer.Opacity = workbench ? 1.0 : 0.45;
+            }
+
+            UpdateNavSelection(CurrentPageTag());
+
+            // 正停在主页就顺手重排，不然要等下次导航才看到效果。
+            // 走反射调用：万一 Page1.xaml.cs 还是旧版（没有这个方法），也只是不重排，不会编译不过。
+            try
+            {
+                var home = ContentFrame?.Content;
+                home?.GetType()
+                    .GetMethod("RefreshWorkbenchLayout",
+                        System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)
+                    ?.Invoke(home, null);
+            }
+            catch { }
+
+            ApplyGlassToCurrentTree();
+
+            LogService.Info($"[UI] 界面模式切换为 {(workbench ? "现代工作台" : "经典界面")}");
+        }
+
+        /// <summary>
+        /// 按当前模式给整棵视觉树套/撤真模糊玻璃（只处理 Tag="glass*" 的元素）。
+        /// 刚导航过来的页面元素还没量过尺寸，延后一帧再补一遍。
+        /// </summary>
+        private void ApplyGlassToCurrentTree()
+        {
+            var root = this.Content as DependencyObject;
+            if (root == null) return;
+
+            var on = CurrentUiMode == 1;
+
+            try
+            {
+                GlassService.ApplyToTree(root, on);
+
+                if (on)
+                {
+                    DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,
+                        () => GlassService.ApplyToTree(root, true));
+                }
+            }
+            catch (Exception ex)
+            {
+                LogService.Warn($"[Glass] 应用失败：{ex.Message}");
+            }
+        }
+
+        /// <summary>给页面用的：打开账户对话框 / 实例管理 / 拿主窗口已经加载好的头像。</summary>
+        public void OpenAccountDialog() => AccountButton_Click(this, new RoutedEventArgs());
+
+        public void OpenInstanceManager() => InstanceManagerButton_Click(this, new RoutedEventArgs());
+
+        public ImageSource? TryGetAvatarSource() => AvatarImage?.Source;
+
+        /// <summary>头像加载完（或清空）时通知页面，省得页面再去实现一遍皮肤站逻辑。</summary>
+        public event Action? AvatarUpdated;
 
         /// <summary>
         /// 把文本塞进系统剪贴板。Flush() 是为了程序切走/关闭后内容还在。

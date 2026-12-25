@@ -5,7 +5,7 @@
   },
   "projects": {
     "C:\\VS\\WML\\WinUi3-Minecraft-Launcher\\WinUi3-Minecraft-Launcher\\WinUi3-Minecraft-Launcher.csproj": {
-      "version": "0.2.1",
+      "version": "0.2.2-alpha.2",
       "restore": {
         "projectUniqueName": "C:\\VS\\WML\\WinUi3-Minecraft-Launcher\\WinUi3-Minecraft-Launcher\\WinUi3-Minecraft-Launcher.csproj",
         "projectName": "WinUi3-Minecraft-Launcher",
@@ -56,6 +56,10 @@
               "target": "Package",
               "version": "[4.0.6, )"
             },
+            "Microsoft.Graphics.Win2D": {
+              "target": "Package",
+              "version": "[1.3.2, )"
+            },
             "Microsoft.Windows.SDK.BuildTools": {
               "target": "Package",
               "version": "[10.0.28000.2705, )"
@@ -79,35 +83,27 @@
           "downloadDependencies": [
             {
               "name": "Microsoft.AspNetCore.App.Runtime.win-arm64",
-              "version": "[11.0.0, 11.0.0]"
+              "version": "[11.0.1, 11.0.1]"
             },
             {
               "name": "Microsoft.AspNetCore.App.Runtime.win-x64",
-              "version": "[11.0.0, 11.0.0]"
+              "version": "[11.0.1, 11.0.1]"
             },
             {
               "name": "Microsoft.AspNetCore.App.Runtime.win-x86",
-              "version": "[11.0.0, 11.0.0]"
-            },
-            {
-              "name": "Microsoft.NETCore.App.Host.win-arm64",
-              "version": "[11.0.0, 11.0.0]"
-            },
-            {
-              "name": "Microsoft.NETCore.App.Host.win-x86",
-              "version": "[11.0.0, 11.0.0]"
+              "version": "[11.0.1, 11.0.1]"
             },
             {
               "name": "Microsoft.NETCore.App.Runtime.win-arm64",
-              "version": "[11.0.0, 11.0.0]"
+              "version": "[11.0.1, 11.0.1]"
             },
             {
               "name": "Microsoft.NETCore.App.Runtime.win-x64",
-              "version": "[11.0.0, 11.0.0]"
+              "version": "[11.0.1, 11.0.1]"
             },
             {
               "name": "Microsoft.NETCore.App.Runtime.win-x86",
-              "version": "[11.0.0, 11.0.0]"
+              "version": "[11.0.1, 11.0.1]"
             },
             {
               "name": "Microsoft.Windows.SDK.NET.Ref",
@@ -115,15 +111,15 @@
             },
             {
               "name": "Microsoft.WindowsDesktop.App.Runtime.win-arm64",
-              "version": "[11.0.0, 11.0.0]"
+              "version": "[11.0.1, 11.0.1]"
             },
             {
               "name": "Microsoft.WindowsDesktop.App.Runtime.win-x64",
-              "version": "[11.0.0, 11.0.0]"
+              "version": "[11.0.1, 11.0.1]"
             },
             {
               "name": "Microsoft.WindowsDesktop.App.Runtime.win-x86",
-              "version": "[11.0.0, 11.0.0]"
+              "version": "[11.0.1, 11.0.1]"
             }
           ],
           "frameworkReferences": {
@@ -134,7 +130,7 @@
               "privateAssets": "all"
             }
           },
-          "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\11.0.100/PortableRuntimeIdentifierGraph.json",
+          "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\11.0.101/PortableRuntimeIdentifierGraph.json",
           "packagesToPrune": {
             "Microsoft.CSharp": "(,4.7.32767]",
             "Microsoft.Extensions.Caching.Abstractions": "(,11.0.32767]",

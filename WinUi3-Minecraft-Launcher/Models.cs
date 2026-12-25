@@ -112,6 +112,7 @@ namespace WinUi3_Minecraft_Launcher
         // 个性化（管理 > 个性化）
         public int AppTheme { get; set; } = 0;                        // 0=跟随系统，1=浅色，2=深色
         public int ThemeColorIndex { get; set; } = 0;                 // 0=跟随系统，1~9=Windows 内置强调色
+        public int UiMode { get; set; } = 0;                          // 0=经典界面，1=现代工作台
         public string BackgroundImagePath { get; set; } = "";         // 已经裁剪好的背景图
         public double BackgroundImageOpacity { get; set; } = 0.45;
 

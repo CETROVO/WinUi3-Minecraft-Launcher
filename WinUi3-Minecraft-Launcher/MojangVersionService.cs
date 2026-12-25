@@ -29,6 +29,9 @@ namespace WinUi3_Minecraft_Launcher
         public DateTime FetchedAt { get; set; }
         public bool FromCache { get; set; }
 
+        /// <summary>缓存结构版本。老缓存（快照取的是 latest.snapshot）直接丢弃。</summary>
+        public int Schema { get; set; }
+
         /// <summary>快照比正式版新才值得展示（正式版发布后 latest.snapshot 往往还是老的预发布）。</summary>
         public bool SnapshotIsNewer =>
             Snapshot != null && Release != null && Snapshot.ReleaseTime > Release.ReleaseTime;
@@ -41,6 +44,7 @@ namespace WinUi3_Minecraft_Launcher
     public static class MojangVersionService
     {
         private const string ManifestUrl = "https://launchermeta.mojang.com/mc/game/version_manifest_v2.json";
+        private const int CacheSchema = 2;
         private static readonly TimeSpan CacheTtl = TimeSpan.FromMinutes(30);
 
         private static readonly HttpClient Http = CreateClient();
@@ -138,7 +142,13 @@ namespace WinUi3_Minecraft_Launcher
                     info.RecentReleases.Add(ReadEntry(v, id));
 
                 if (id == releaseId) info.Release = ReadEntry(v, id);
-                if (id == snapshotId) info.Snapshot = ReadEntry(v, id);
+
+                // latest.snapshot 在「刚发正式版」时会指回正式版自己（26.4.1 就是这么来的），
+                // 所以这里直接从倒序清单里抓第一条 type=snapshot，才是真正的最新快照。
+                if (info.Snapshot == null && type == "snapshot")
+                    info.Snapshot = ReadEntry(v, id);
+                else if (info.Snapshot == null && id == snapshotId && id != releaseId)
+                    info.Snapshot = ReadEntry(v, id);   // 兜底：清单里没标 snapshot 时按 latest 字段来
 
                 if (info.Release != null && info.Snapshot != null && info.RecentReleases.Count >= 6) break;
             }
@@ -151,7 +161,9 @@ namespace WinUi3_Minecraft_Launcher
             try
             {
                 if (!File.Exists(CacheFile)) return null;
-                return JsonSerializer.Deserialize<MojangLatestInfo>(File.ReadAllText(CacheFile));
+                var info = JsonSerializer.Deserialize<MojangLatestInfo>(File.ReadAllText(CacheFile));
+                if (info == null || info.Schema != CacheSchema) return null;
+                return info;
             }
             catch { return null; }
         }
@@ -161,6 +173,7 @@ namespace WinUi3_Minecraft_Launcher
             try
             {
                 Directory.CreateDirectory(CacheDir);
+                info.Schema = CacheSchema;
                 File.WriteAllText(CacheFile, JsonSerializer.Serialize(info));
             }
             catch { }

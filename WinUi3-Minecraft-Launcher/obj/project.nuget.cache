@@ -1,12 +1,13 @@
 {
   "version": 2,
-  "dgSpecHash": "kgVWOGFmpy4=",
+  "dgSpecHash": "fVEZBLRJDvY=",
   "success": true,
   "projectFilePath": "C:\\VS\\WML\\WinUi3-Minecraft-Launcher\\WinUi3-Minecraft-Launcher\\WinUi3-Minecraft-Launcher.csproj",
   "expectedPackageFiles": [
     "C:\\Users\\mayua\\.nuget\\packages\\cmllib.core\\4.0.6\\cmllib.core.4.0.6.nupkg.sha512",
     "C:\\Users\\mayua\\.nuget\\packages\\cmllib.core.commons\\4.0.0\\cmllib.core.commons.4.0.0.nupkg.sha512",
     "C:\\Users\\mayua\\.nuget\\packages\\lzma-sdk\\19.0.0\\lzma-sdk.19.0.0.nupkg.sha512",
+    "C:\\Users\\mayua\\.nuget\\packages\\microsoft.graphics.win2d\\1.3.2\\microsoft.graphics.win2d.1.3.2.nupkg.sha512",
     "C:\\Users\\mayua\\.nuget\\packages\\microsoft.web.webview2\\1.0.3719.77\\microsoft.web.webview2.1.0.3719.77.nupkg.sha512",
     "C:\\Users\\mayua\\.nuget\\packages\\microsoft.windows.ai.machinelearning\\2.5.96\\microsoft.windows.ai.machinelearning.2.5.96.nupkg.sha512",
     "C:\\Users\\mayua\\.nuget\\packages\\microsoft.windows.sdk.buildtools\\10.0.28000.2705\\microsoft.windows.sdk.buildtools.10.0.28000.2705.nupkg.sha512",
@@ -24,18 +25,16 @@
     "C:\\Users\\mayua\\.nuget\\packages\\microsoft.windowsappsdk.winui\\2.7.0\\microsoft.windowsappsdk.winui.2.7.0.nupkg.sha512",
     "C:\\Users\\mayua\\.nuget\\packages\\sharpziplib\\1.4.2\\sharpziplib.1.4.2.nupkg.sha512",
     "C:\\Users\\mayua\\.nuget\\packages\\system.numerics.tensors\\9.0.0\\system.numerics.tensors.9.0.0.nupkg.sha512",
-    "C:\\Users\\mayua\\.nuget\\packages\\microsoft.netcore.app.runtime.win-x86\\11.0.0\\microsoft.netcore.app.runtime.win-x86.11.0.0.nupkg.sha512",
+    "C:\\Users\\mayua\\.nuget\\packages\\microsoft.netcore.app.runtime.win-x86\\11.0.1\\microsoft.netcore.app.runtime.win-x86.11.0.1.nupkg.sha512",
     "C:\\Users\\mayua\\.nuget\\packages\\microsoft.windows.sdk.net.ref\\10.0.19041.87\\microsoft.windows.sdk.net.ref.10.0.19041.87.nupkg.sha512",
-    "C:\\Users\\mayua\\.nuget\\packages\\microsoft.aspnetcore.app.runtime.win-x86\\11.0.0\\microsoft.aspnetcore.app.runtime.win-x86.11.0.0.nupkg.sha512",
-    "C:\\Users\\mayua\\.nuget\\packages\\microsoft.netcore.app.host.win-arm64\\11.0.0\\microsoft.netcore.app.host.win-arm64.11.0.0.nupkg.sha512",
-    "C:\\Users\\mayua\\.nuget\\packages\\microsoft.netcore.app.runtime.win-arm64\\11.0.0\\microsoft.netcore.app.runtime.win-arm64.11.0.0.nupkg.sha512",
-    "C:\\Users\\mayua\\.nuget\\packages\\microsoft.aspnetcore.app.runtime.win-x64\\11.0.0\\microsoft.aspnetcore.app.runtime.win-x64.11.0.0.nupkg.sha512",
-    "C:\\Users\\mayua\\.nuget\\packages\\microsoft.windowsdesktop.app.runtime.win-arm64\\11.0.0\\microsoft.windowsdesktop.app.runtime.win-arm64.11.0.0.nupkg.sha512",
-    "C:\\Users\\mayua\\.nuget\\packages\\microsoft.windowsdesktop.app.runtime.win-x64\\11.0.0\\microsoft.windowsdesktop.app.runtime.win-x64.11.0.0.nupkg.sha512",
-    "C:\\Users\\mayua\\.nuget\\packages\\microsoft.aspnetcore.app.runtime.win-arm64\\11.0.0\\microsoft.aspnetcore.app.runtime.win-arm64.11.0.0.nupkg.sha512",
-    "C:\\Users\\mayua\\.nuget\\packages\\microsoft.netcore.app.runtime.win-x64\\11.0.0\\microsoft.netcore.app.runtime.win-x64.11.0.0.nupkg.sha512",
-    "C:\\Users\\mayua\\.nuget\\packages\\microsoft.windowsdesktop.app.runtime.win-x86\\11.0.0\\microsoft.windowsdesktop.app.runtime.win-x86.11.0.0.nupkg.sha512",
-    "C:\\Users\\mayua\\.nuget\\packages\\microsoft.netcore.app.host.win-x86\\11.0.0\\microsoft.netcore.app.host.win-x86.11.0.0.nupkg.sha512"
+    "C:\\Users\\mayua\\.nuget\\packages\\microsoft.aspnetcore.app.runtime.win-x86\\11.0.1\\microsoft.aspnetcore.app.runtime.win-x86.11.0.1.nupkg.sha512",
+    "C:\\Users\\mayua\\.nuget\\packages\\microsoft.netcore.app.runtime.win-arm64\\11.0.1\\microsoft.netcore.app.runtime.win-arm64.11.0.1.nupkg.sha512",
+    "C:\\Users\\mayua\\.nuget\\packages\\microsoft.aspnetcore.app.runtime.win-x64\\11.0.1\\microsoft.aspnetcore.app.runtime.win-x64.11.0.1.nupkg.sha512",
+    "C:\\Users\\mayua\\.nuget\\packages\\microsoft.windowsdesktop.app.runtime.win-arm64\\11.0.1\\microsoft.windowsdesktop.app.runtime.win-arm64.11.0.1.nupkg.sha512",
+    "C:\\Users\\mayua\\.nuget\\packages\\microsoft.windowsdesktop.app.runtime.win-x64\\11.0.1\\microsoft.windowsdesktop.app.runtime.win-x64.11.0.1.nupkg.sha512",
+    "C:\\Users\\mayua\\.nuget\\packages\\microsoft.aspnetcore.app.runtime.win-arm64\\11.0.1\\microsoft.aspnetcore.app.runtime.win-arm64.11.0.1.nupkg.sha512",
+    "C:\\Users\\mayua\\.nuget\\packages\\microsoft.netcore.app.runtime.win-x64\\11.0.1\\microsoft.netcore.app.runtime.win-x64.11.0.1.nupkg.sha512",
+    "C:\\Users\\mayua\\.nuget\\packages\\microsoft.windowsdesktop.app.runtime.win-x86\\11.0.1\\microsoft.windowsdesktop.app.runtime.win-x86.11.0.1.nupkg.sha512"
   ],
   "logs": []
 }
