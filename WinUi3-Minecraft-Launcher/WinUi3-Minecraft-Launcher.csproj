@@ -5,10 +5,13 @@
     <TargetFramework>net11.0-windows10.0.19041.0</TargetFramework>
     <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
     <RootNamespace>WinUi3_Minecraft_Launcher</RootNamespace>
-    <Version>0.2.2-alpha.2</Version>
-    <AssemblyVersion>0.2.2.0</AssemblyVersion>
-    <FileVersion>0.2.2.0</FileVersion>
+    <Version>0.2.3-alpha.3</Version>
+    <AssemblyVersion>0.2.3.0</AssemblyVersion>
+    <FileVersion>0.2.3.0</FileVersion>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- EXE 图标（编译期写进 PE 资源）。不写死文件名：自动取 Logo_Modern 目录下第一个 .ico -->
+    <_IcoCandidates Condition="Exists('$(MSBuildProjectDirectory)\Logo_Modern')">$([System.IO.Directory]::GetFiles('$(MSBuildProjectDirectory)\Logo_Modern', '*.ico'))</_IcoCandidates>
+    <ApplicationIcon Condition="'$(_IcoCandidates)' != ''">$(_IcoCandidates.Split(';')[0])</ApplicationIcon>
     <Platforms>x86;x64;ARM64</Platforms>
     <RuntimeIdentifiers>win-x86;win-x64;win-arm64</RuntimeIdentifiers>
 
@@ -35,6 +38,12 @@
     <None Remove="Page4.xaml" />
     <None Remove="Page5.xaml" />
     <None Remove="Page6.xaml" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- ICO 同时要跟着输出目录走：运行时 AppWindow.SetIcon 用的是这个文件 -->
+    <None Remove="Logo_Modern\*.ico" />
+    <Content Include="Logo_Modern\*.ico" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

@@ -45,10 +45,23 @@ namespace WinUi3_Minecraft_Launcher
 
         public MainWindow()
         {
+            // 令牌必须先注册进 Application.Resources，再 InitializeComponent（WmlTokens 见 DesignTokens.cs）。
+            // Page 在 Frame 里初始化时只认 Application.Resources，查不到窗口那一层。
+            WmlTokens.Install();
+
             this.InitializeComponent();
 
-            if (DesktopAcrylicController.IsSupported())
-                this.SystemBackdrop = new DesktopAcrylicBackdrop();
+            // 材质：云母（Mica）。Win11 22000+ 才有，老系统退到亚克力，再不行就纯色。
+            // Mica 是窗口级材质，采的是桌面壁纸 —— 元素只要半透明就能透出它，
+            // 不需要自己进合成器做模糊，所以滚动也不会整块变透明。
+            try
+            {
+                if (MicaController.IsSupported())
+                    this.SystemBackdrop = new MicaBackdrop { Kind = MicaKind.BaseAlt };
+                else if (DesktopAcrylicController.IsSupported())
+                    this.SystemBackdrop = new DesktopAcrylicBackdrop();
+            }
+            catch { }
 
             this.ExtendsContentIntoTitleBar = true;
             this.SetTitleBar(AppTitleBar);
@@ -208,12 +221,9 @@ namespace WinUi3_Minecraft_Launcher
                 LauncherState.FileDownloadSource = cfg.FileDownloadSource;
                 LauncherState.VersionListSource = cfg.VersionListSource;
 
-                AccountService.Current.Type = cfg.AccountType;
-                AccountService.Current.Username = string.IsNullOrEmpty(cfg.AccountUsername) ? "Steve" : cfg.AccountUsername;
-                AccountService.Current.Uuid = cfg.AccountUuid;
-                AccountService.Current.AccessToken = cfg.AccountAccessToken;
-                AccountService.Current.AuthServerUrl = cfg.AccountAuthServerUrl;
-                _msaRefreshToken = cfg.AccountRefreshToken;
+                // 多账户：一次性装载列表（老配置会自动迁移成第一条），再同步进 Current
+                AccountStore.Load(cfg);
+                _msaRefreshToken = AccountStore.Active?.RefreshToken ?? "";
             }
             catch { }
         }
@@ -240,12 +250,9 @@ namespace WinUi3_Minecraft_Launcher
                 // 先读盘上最新的一份，只覆盖我们负责的字段
                 var cfg = ConfigService.Load();
 
-                cfg.AccountType = AccountService.Current.Type;
-                cfg.AccountUsername = AccountService.Current.Username;
-                cfg.AccountUuid = AccountService.Current.Uuid;
-                cfg.AccountAccessToken = AccountService.Current.AccessToken;
-                cfg.AccountAuthServerUrl = AccountService.Current.AuthServerUrl;
-                cfg.AccountRefreshToken = _msaRefreshToken;
+                // 多账户：Current 的现状写回激活条目，再整体落盘
+                AccountStore.SyncFromCurrent(_msaRefreshToken);
+                AccountStore.WriteBack(cfg);
 
                 if (!string.IsNullOrWhiteSpace(LauncherState.CurrentVersionName))
                 {
@@ -279,15 +286,42 @@ namespace WinUi3_Minecraft_Launcher
             try
             {
                 var cfg = ConfigService.Load();
-                cfg.AccountType = AccountService.Current.Type;
-                cfg.AccountUsername = AccountService.Current.Username;
-                cfg.AccountUuid = AccountService.Current.Uuid;
-                cfg.AccountAccessToken = AccountService.Current.AccessToken;
-                cfg.AccountAuthServerUrl = AccountService.Current.AuthServerUrl;
-                cfg.AccountRefreshToken = _msaRefreshToken;
+                // 多账户：先把 Current 的令牌/名字写回激活条目，再整份落盘
+                AccountStore.SyncFromCurrent(_msaRefreshToken);
+                AccountStore.WriteBack(cfg);
                 ConfigService.Save(cfg);
             }
             catch { }
+        }
+
+        /// <summary>
+        /// 登录成功后的统一入口：写入 Current → 合并进账户列表（同身份就更新凭据）→
+        /// 设为当前 → 落盘 → 刷界面头像。
+        /// 离线的 data 为空字符串即可。
+        /// </summary>
+        private void CommitAccount(AccountType type, string username, string uuid, string accessToken,
+                                   string authServerUrl, string? serverName = null, string? refreshToken = null)
+        {
+            if (!string.IsNullOrEmpty(refreshToken)) _msaRefreshToken = refreshToken;
+
+            var entry = new AccountEntry
+            {
+                Type = type,
+                Username = string.IsNullOrWhiteSpace(username) ? "Steve" : username.Trim(),
+                Uuid = uuid ?? "",
+                AccessToken = accessToken ?? "",
+                AuthServerUrl = authServerUrl ?? "",
+                RefreshToken = refreshToken ?? "",
+                ServerName = serverName ?? ""
+            };
+
+            var saved = AccountStore.AddOrUpdate(entry, makeActive: true);
+            AccountStore.Persist();
+
+            UpdateAccountDisplay();
+            _ = LoadAvatarAsync();
+
+            LogService.Info($"[Account] 已保存账户 {saved.Username}（{saved.TypeName}），共 {AccountStore.Accounts.Count} 个");
         }
 
         public void UpdateVersionDisplay()
@@ -298,7 +332,9 @@ namespace WinUi3_Minecraft_Launcher
 
             DispatcherQueue.TryEnqueue(() =>
             {
-                CurrentVersionText.Text = string.IsNullOrEmpty(LauncherState.CurrentVersionName) ? "未选择版本" : LauncherState.CurrentVersionName;
+                var versionText = string.IsNullOrEmpty(LauncherState.CurrentVersionName) ? "未选择版本" : LauncherState.CurrentVersionName;
+                if (CurrentVersionText != null) CurrentVersionText.Text = versionText;
+                if (ModernCurrentVersionText != null) ModernCurrentVersionText.Text = versionText;
             });
         }
 
@@ -331,8 +367,13 @@ namespace WinUi3_Minecraft_Launcher
 
         private void UpdateAccountDisplay()
         {
-            AccountNameText.Text = AccountService.Current.Username;
-            AccountTypeText.Text = AccountService.GetTypeDisplayName();
+            var userName = AccountService.Current.Username;
+            var typeName = AccountService.GetTypeDisplayName();
+
+            if (AccountNameText != null) AccountNameText.Text = userName;
+            if (AccountTypeText != null) AccountTypeText.Text = typeName;
+            if (ModernAccountNameText != null) ModernAccountNameText.Text = userName;
+            if (ModernAccountTypeText != null) ModernAccountTypeText.Text = typeName;
         }
 
         private string _msaRefreshToken = "";
@@ -607,9 +648,20 @@ namespace WinUi3_Minecraft_Launcher
         {
             DispatcherQueue.TryEnqueue(() =>
             {
-                AvatarImage.Source = bitmap;
-                AvatarImage.Visibility = Visibility.Visible;
-                DefaultAvatarIcon.Visibility = Visibility.Collapsed;
+                if (AvatarImage != null)
+                {
+                    AvatarImage.Source = bitmap;
+                    AvatarImage.Visibility = Visibility.Visible;
+                }
+                if (DefaultAvatarIcon != null) DefaultAvatarIcon.Visibility = Visibility.Collapsed;
+
+                if (ModernAvatarImage != null)
+                {
+                    ModernAvatarImage.Source = bitmap;
+                    ModernAvatarImage.Visibility = Visibility.Visible;
+                }
+                if (ModernDefaultAvatarIcon != null) ModernDefaultAvatarIcon.Visibility = Visibility.Collapsed;
+
                 AvatarUpdated?.Invoke();
             });
         }
@@ -618,9 +670,20 @@ namespace WinUi3_Minecraft_Launcher
         {
             DispatcherQueue.TryEnqueue(() =>
             {
-                AvatarImage.Visibility = Visibility.Collapsed;
-                AvatarImage.Source = null;
-                DefaultAvatarIcon.Visibility = Visibility.Visible;
+                if (AvatarImage != null)
+                {
+                    AvatarImage.Visibility = Visibility.Collapsed;
+                    AvatarImage.Source = null;
+                }
+                if (DefaultAvatarIcon != null) DefaultAvatarIcon.Visibility = Visibility.Visible;
+
+                if (ModernAvatarImage != null)
+                {
+                    ModernAvatarImage.Visibility = Visibility.Collapsed;
+                    ModernAvatarImage.Source = null;
+                }
+                if (ModernDefaultAvatarIcon != null) ModernDefaultAvatarIcon.Visibility = Visibility.Visible;
+
                 AvatarUpdated?.Invoke();
             });
         }
@@ -631,6 +694,8 @@ namespace WinUi3_Minecraft_Launcher
         // 万一 MainWindow.xaml 没换成新版，也只是按钮不显示，不会编译报错。
         private Button? _downloadManagerButton;
         private ProgressRing? _downloadTitleRing;
+        private Button? _modernDownloadManagerButton;
+        private ProgressRing? _modernDownloadTitleRing;
         private bool _downloadUiResolved;
 
         private void ResolveDownloadUi()
@@ -643,6 +708,8 @@ namespace WinUi3_Minecraft_Launcher
                 if (root == null) return;
                 _downloadManagerButton = root.FindName("DownloadManagerButton") as Button;
                 _downloadTitleRing = root.FindName("DownloadTitleRing") as ProgressRing;
+                _modernDownloadManagerButton = root.FindName("ModernDownloadManagerButton") as Button;
+                _modernDownloadTitleRing = root.FindName("ModernDownloadTitleRing") as ProgressRing;
             }
             catch { }
         }
@@ -672,11 +739,151 @@ namespace WinUi3_Minecraft_Launcher
 
                 if (_downloadManagerButton != null)
                     _downloadManagerButton.Opacity = running ? 1.0 : 0.8;
+
+                if (_modernDownloadTitleRing != null)
+                {
+                    _modernDownloadTitleRing.IsActive = running;
+                    _modernDownloadTitleRing.Visibility = running ? Visibility.Visible : Visibility.Collapsed;
+                }
+
+                if (_modernDownloadManagerButton != null)
+                    _modernDownloadManagerButton.Opacity = running ? 1.0 : 0.85;
             }
             catch { }
         }
 
         private async void AccountButton_Click(object sender, RoutedEventArgs e)
+        {
+            await ShowAccountPanelAsync();
+        }
+
+        /// <summary>
+        /// 账户面板：列表 + 添加 / 删除。点「使用此账户」切换，点「添加账户」进登录流程。
+        /// 结构参考 HMCL / PCL2 的做法 —— 列表常驻，新建走独立对话框，切换不动令牌。
+        /// </summary>
+        private async Task ShowAccountPanelAsync()
+        {
+            while (true)
+            {
+                var list = new ListView
+                {
+                    ItemsSource = AccountStore.Accounts,
+                    SelectionMode = ListViewSelectionMode.Single,
+                    Height = 300,
+                    ItemTemplate = BuildAccountRowTemplate(),
+                    HorizontalContentAlignment = HorizontalAlignment.Stretch
+                };
+                if (AccountStore.Active != null) list.SelectedItem = AccountStore.Active;
+
+                var delBtn = new Button
+                {
+                    Content = "删除选中",
+                    Height = 32,
+                    Padding = new Thickness(14, 0, 14, 0),
+                    CornerRadius = new CornerRadius(6)
+                };
+                var hintText = new TextBlock
+                {
+                    Text = "登录凭据只存在本机配置里，密码从不保存；正版账户靠 refresh_token 免密续登。",
+                    FontSize = 11,
+                    Opacity = 0.7,
+                    TextWrapping = TextWrapping.Wrap,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+
+                var bottomRow = new Grid();
+                bottomRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                bottomRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                Grid.SetColumn(delBtn, 0);
+                Grid.SetColumn(hintText, 1);
+                hintText.Margin = new Thickness(12, 0, 0, 0);
+                bottomRow.Children.Add(delBtn);
+                bottomRow.Children.Add(hintText);
+
+                delBtn.Click += (s2, e2) =>
+                {
+                    if (list.SelectedItem is not AccountEntry target) return;
+                    AccountStore.Remove(target.Id);
+                    AccountStore.Persist();
+                    UpdateAccountDisplay();
+                    _ = LoadAvatarAsync();
+                    list.SelectedItem = AccountStore.Active;
+                    LogService.Info($"[Account] 删除账户 {target.Username}，剩余 {AccountStore.Accounts.Count} 个");
+                };
+
+                var panel = new StackPanel { Spacing = 12, Width = 460 };
+                panel.Children.Add(list);
+                panel.Children.Add(bottomRow);
+
+                var dlg = new ContentDialog
+                {
+                    Title = $"账户 · {AccountStore.Accounts.Count} 个",
+                    Content = panel,
+                    PrimaryButtonText = "使用此账户",
+                    SecondaryButtonText = "添加账户",
+                    CloseButtonText = "关闭",
+                    DefaultButton = ContentDialogButton.Primary,
+                    XamlRoot = (this.Content as FrameworkElement)?.XamlRoot
+                };
+
+                ContentDialogResult r;
+                try { r = await dlg.ShowAsync(); }
+                catch { return; }
+
+                if (r == ContentDialogResult.Primary)
+                {
+                    if (list.SelectedItem is AccountEntry chosen && chosen.Id != AccountStore.ActiveId)
+                    {
+                        AccountService.SwitchTo(chosen.Id);
+                        // 微软账户的 refresh_token 是跟着账户走的，切换后必须换掉，
+                        // 否则后台预热会拿上一个账户的令牌去续登
+                        _msaRefreshToken = AccountStore.Active?.RefreshToken ?? "";
+                        UpdateAccountDisplay();
+                        _ = LoadAvatarAsync();
+                        LogService.Info($"[Account] 切换到 {chosen.Username}（{chosen.TypeName}）");
+                    }
+                    return;
+                }
+
+                if (r == ContentDialogResult.Secondary)
+                {
+                    // 先关面板再开登录框：WinUI 同时只允许一个 ContentDialog
+                    await ShowAccountLoginDialogAsync();
+                    continue;   // 回到列表，让用户看到刚加的那个
+                }
+
+                return;
+            }
+        }
+
+        /// <summary>账户列表的行模板：图标 + 名字 + 类型/服务器。</summary>
+        private static DataTemplate BuildAccountRowTemplate()
+        {
+            const string xaml = @"<DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'>
+                <Grid Padding='0,7' ColumnSpacing='10'>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width='Auto' />
+                        <ColumnDefinition Width='*' />
+                    </Grid.ColumnDefinitions>
+                    <Border Width='34' Height='34' CornerRadius='17' VerticalAlignment='Center'
+                            Background='{ThemeResource ControlFillColorDefaultBrush}'>
+                        <FontIcon Glyph='&#xE77B;' FontSize='16' Foreground='{ThemeResource TextFillColorSecondaryBrush}' />
+                    </Border>
+                    <StackPanel Grid.Column='1' VerticalAlignment='Center' Spacing='1'>
+                        <TextBlock Text='{Binding Username}' FontSize='14' FontWeight='SemiBold' TextTrimming='CharacterEllipsis' />
+                        <TextBlock Text='{Binding Subtitle}' FontSize='11' Opacity='0.7' TextTrimming='CharacterEllipsis' />
+                    </StackPanel>
+                </Grid>
+            </DataTemplate>";
+
+            return (DataTemplate)Microsoft.UI.Xaml.Markup.XamlReader.Load(xaml);
+        }
+
+        /// <summary>
+        /// 添加/编辑一个账户（原来的账户对话框）。
+        /// 三种登录方式共用一套面板，登录成功或点保存都走 CommitAccount。
+        /// </summary>
+        private async Task ShowAccountLoginDialogAsync()
         {
             var typeCombo = new ComboBox { Header = "账户类型", HorizontalAlignment = HorizontalAlignment.Stretch, SelectedIndex = (int)AccountService.Current.Type };
             typeCombo.Items.Add("离线账户"); typeCombo.Items.Add("正版验证"); typeCombo.Items.Add("第三方认证");
@@ -769,8 +976,10 @@ namespace WinUi3_Minecraft_Launcher
                     var (result, profiles) = await ThirdPartyAuthService.LoginAsync(apiRoot, email, pwd, log => { });
                     if (result != null && !string.IsNullOrEmpty(result.Username))
                     {
-                        AccountService.Current.Type = AccountType.ThirdParty; AccountService.Current.Username = result.Username; AccountService.Current.Uuid = result.Uuid; AccountService.Current.AccessToken = result.AccessToken; AccountService.Current.AuthServerUrl = apiRoot;
-                        SaveAccountConfig(); thirdPartyStatusText.Text = $"✅ 登录成功：{result.Username}"; return;
+                        CommitAccount(AccountType.ThirdParty, result.Username, result.Uuid, result.AccessToken, apiRoot,
+                                      AccountEntry.ShortServer(apiRoot));
+                        thirdPartyStatusText.Text = $"✅ 登录成功：{result.Username}";
+                        return;
                     }
                     if (result != null && profiles != null && profiles.Count > 0)
                     {
@@ -791,8 +1000,10 @@ namespace WinUi3_Minecraft_Launcher
                 {
                     var chosen = pendingProfiles[profileCombo.SelectedIndex];
                     var finalResult = await ThirdPartyAuthService.SelectProfileAsync(pendingApiRoot, pendingAccessToken, pendingClientToken, chosen.Id, chosen.Name, log => { });
-                    AccountService.Current.Type = AccountType.ThirdParty; AccountService.Current.Username = finalResult.Username; AccountService.Current.Uuid = finalResult.Uuid; AccountService.Current.AccessToken = finalResult.AccessToken; AccountService.Current.AuthServerUrl = pendingApiRoot;
-                    SaveAccountConfig(); thirdPartyStatusText.Text = $"✅ 登录成功：{finalResult.Username}"; profileSelectorPanel.Visibility = Visibility.Collapsed;
+                    CommitAccount(AccountType.ThirdParty, finalResult.Username, finalResult.Uuid, finalResult.AccessToken,
+                                  pendingApiRoot, AccountEntry.ShortServer(pendingApiRoot));
+                    thirdPartyStatusText.Text = $"✅ 登录成功：{finalResult.Username}";
+                    profileSelectorPanel.Visibility = Visibility.Collapsed;
                 }
                 catch (Exception ex) { thirdPartyStatusText.Text = $"❌ 失败：{ex.Message}"; }
                 finally { confirmProfileBtn.IsEnabled = true; }
@@ -834,14 +1045,10 @@ namespace WinUi3_Minecraft_Launcher
                     {
                         _msaRefreshToken = result.RefreshToken;
 
-                        AccountService.Current.Type = AccountType.Microsoft;
-                        AccountService.Current.Username = result.Username;
-                        AccountService.Current.Uuid = result.Uuid;
-                        AccountService.Current.AccessToken = result.AccessToken;
-                        AccountService.Current.AuthServerUrl = "";
+                        CommitAccount(AccountType.Microsoft, result.Username, result.Uuid, result.AccessToken,
+                                      "", null, result.RefreshToken);
 
                         typeCombo.SelectedIndex = (int)AccountType.Microsoft;
-                        SaveAccountConfig();
 
                         msCodeText.Visibility = Visibility.Collapsed;
                         msCopyBtn.Visibility = Visibility.Collapsed;
@@ -887,12 +1094,16 @@ namespace WinUi3_Minecraft_Launcher
                 var newType = (AccountType)typeCombo.SelectedIndex;
                 if (newType == AccountType.Offline)
                 {
-                    AccountService.Current.Type = AccountType.Offline; AccountService.Current.Username = string.IsNullOrWhiteSpace(usernameBox.Text) ? "Steve" : usernameBox.Text.Trim();
-                    AccountService.Current.AccessToken = ""; AccountService.Current.Uuid = ""; AccountService.Current.AuthServerUrl = "";
+                    CommitAccount(AccountType.Offline,
+                                  string.IsNullOrWhiteSpace(usernameBox.Text) ? "Steve" : usernameBox.Text.Trim(),
+                                  "", "", "");
                 }
                 else if (newType == AccountType.ThirdParty)
                 {
-                    AccountService.Current.Type = AccountType.ThirdParty; AccountService.Current.AuthServerUrl = authServerBox.Text.Trim();
+                    // 没重新登录的话就是改服务器地址，其它凭据沿用当前账户
+                    var cur = AccountService.Current;
+                    CommitAccount(AccountType.ThirdParty, cur.Username, cur.Uuid, cur.AccessToken,
+                                  authServerBox.Text.Trim(), AccountEntry.ShortServer(authServerBox.Text.Trim()));
                 }
                 else if (newType == AccountType.Microsoft)
                 {
@@ -901,9 +1112,10 @@ namespace WinUi3_Minecraft_Launcher
                         await ShowMessageAsync("还没验证", "请先在弹窗里点「开始正版验证」完成授权，再点保存。");
                         return;
                     }
-                    AccountService.Current.Type = AccountType.Microsoft;
+                    var cur = AccountService.Current;
+                    CommitAccount(AccountType.Microsoft, cur.Username, cur.Uuid, cur.AccessToken,
+                                  "", null, _msaRefreshToken);
                 }
-                SaveAccountConfig();
             }
         }
 
@@ -1023,7 +1235,8 @@ namespace WinUi3_Minecraft_Launcher
             ProgressOverlay.Visibility = Visibility.Visible;
             LaunchProgressBar.Value = 0;
             CancelLaunchButton.IsEnabled = true;
-            LaunchButton.IsEnabled = false;
+            if (LaunchButton != null) LaunchButton.IsEnabled = false;
+            if (ModernLaunchButton != null) ModernLaunchButton.IsEnabled = false;
             _launchCts = new CancellationTokenSource();
             var token = _launchCts.Token;
             var progress = new Progress<LaunchProgress>(p => { ProgressTitleText.Text = p.Title; ProgressDetailText.Text = p.Detail; LaunchProgressBar.IsIndeterminate = p.IsIndeterminate; if (!p.IsIndeterminate) LaunchProgressBar.Value = p.Percentage; });
@@ -1133,7 +1346,8 @@ namespace WinUi3_Minecraft_Launcher
             }
             finally
             {
-                LaunchButton.IsEnabled = true;
+                if (LaunchButton != null) LaunchButton.IsEnabled = true;
+                if (ModernLaunchButton != null) ModernLaunchButton.IsEnabled = true;
                 _launchCts?.Dispose();
                 _launchCts = null;
             }
@@ -1373,15 +1587,15 @@ namespace WinUi3_Minecraft_Launcher
             {
                 root.RequestedTheme = theme;
 
-                // Acrylic 材质只跟系统主题走，XAML 切浅色它不会跟着变浅，
-                // 结果就是「文字变黑、底还是深灰」。所以固定浅/深时自己铺一层不透明底色，
-                // 跟随系统时再交还给 Acrylic。
+                // Mica/Acrylic 只跟系统主题走，XAML 切浅色它们不会跟着变浅，
+                // 结果就是「文字变黑、底还是深灰」。所以固定浅/深时自己压一层底色。
+                // 用 90% 不透明而不是全实色：Mica 还能隐约透上来，不至于变成一块死板。
                 if (root is Panel panel)
                 {
                     panel.Background = mode switch
                     {
-                        1 => new SolidColorBrush(Color.FromArgb(255, 0xF3, 0xF3, 0xF3)),
-                        2 => new SolidColorBrush(Color.FromArgb(255, 0x20, 0x20, 0x20)),
+                        1 => new SolidColorBrush(Color.FromArgb(0xE6, 0xF3, 0xF3, 0xF3)),
+                        2 => new SolidColorBrush(Color.FromArgb(0xE6, 0x20, 0x20, 0x20)),
                         _ => null
                     };
                 }
@@ -1436,23 +1650,33 @@ namespace WinUi3_Minecraft_Launcher
 
             try
             {
-                var baseColor = isLight
-                    ? Color.FromArgb(255, 0xF3, 0xF3, 0xF3)
-                    : Color.FromArgb(255, 0x1A, 0x22, 0x30);
+                // 两套外壳各用各的底色：
+                //   经典界面——沿用原来的深蓝灰 #1A2230，强调色掺 18%，和 alpha.2 观感一致；
+                //   现代风格——Modrinth 画布色 #16181C，强调色只掺 10%，
+                //              顶栏要的是"几乎黑的一整条"，掺多了会变成彩色条。
+                var workbench = CurrentUiMode == 1;
 
-                // 0.18 的比例：浅色下是淡蓝，深色下是深蓝，和原来的 0x33 半透明叠加观感接近
-                var surface = Blend(baseColor, accent, 0.18);
+                var baseColor = workbench
+                    ? (isLight ? Color.FromArgb(255, 0xF5, 0xF6, 0xF8) : Color.FromArgb(255, 0x16, 0x18, 0x1C))
+                    : (isLight ? Color.FromArgb(255, 0xF3, 0xF3, 0xF3) : Color.FromArgb(255, 0x1A, 0x22, 0x30));
+
+                var surface = Blend(baseColor, accent, workbench ? 0.10 : 0.18);
 
                 // 底板负责颜色：它是 Row0 全宽（含右侧三件套那 140px），实色才能让
                 // 系统按钮区和标题栏颜色连成一片。
                 if (TitleBarTintRect != null)
                 {
-                    TitleBarTintRect.Fill = new SolidColorBrush(surface);
+                    // 现代风格：顶栏只压一层淡淡的同色（22% 不透明），透出下面的 Mica；
+                    // 经典界面保持原样的一整条实色，观感一点没动。
+                    TitleBarTintRect.Fill = new SolidColorBrush(workbench
+                        ? Color.FromArgb(0x38, surface.R, surface.G, surface.B)
+                        : surface);
                     TitleBarTintRect.Opacity = 1;
                 }
 
-                // AppTitleBar 保持透明，避免和底板叠出第二种颜色
-                AppTitleBar.Background = new SolidColorBrush(Colors.Transparent);
+                // 两套顶栏都保持透明，避免和底板叠出第二种颜色
+                if (AppTitleBar != null) AppTitleBar.Background = new SolidColorBrush(Colors.Transparent);
+                if (ModernTitleBar != null) ModernTitleBar.Background = new SolidColorBrush(Colors.Transparent);
             }
             catch { }
         }
@@ -1486,7 +1710,8 @@ namespace WinUi3_Minecraft_Launcher
             _accentColor = accent;
 
             // 标题栏颜色统一交给 UpdateTitleBarSurface，这里不再单独铺半透明层
-            AppTitleBar.Background = new SolidColorBrush(Colors.Transparent);
+            if (AppTitleBar != null) AppTitleBar.Background = new SolidColorBrush(Colors.Transparent);
+            if (ModernTitleBar != null) ModernTitleBar.Background = new SolidColorBrush(Colors.Transparent);
             // 页面区域：约 7% 的同色，只在背景上"稍微有一点"
             if (ContentTintRect != null)
                 ContentTintRect.Fill = new SolidColorBrush(Color.FromArgb(0x12, accent.R, accent.G, accent.B));
@@ -1738,12 +1963,18 @@ namespace WinUi3_Minecraft_Launcher
         {
             try
             {
+                // 经典界面的顶栏胶囊 + 现代风格的图标栏，两套都要跟着高亮走，
+                // 不然切模式之后导航就没有选中态了。
                 var items = new (Button Btn, string Tag)[]
                 {
                     (NavLaunchButton, "Page1"),
                     (DownloadNavButton, "Page2"),
                     (NavManageButton, "Page3"),
-                    (NavMoreButton, "Page6")
+                    (NavMoreButton, "Page6"),
+                    (ModernNavLaunchButton, "Page1"),
+                    (ModernDownloadNavButton, "Page2"),
+                    (ModernNavManageButton, "Page3"),
+                    (ModernNavMoreButton, "Page6")
                 };
 
                 var accent = GetThemeColor(ConfigService.Load().ThemeColorIndex);
@@ -1833,14 +2064,15 @@ namespace WinUi3_Minecraft_Launcher
         }
 
         /// <summary>
-        /// 当前界面模式（0=经典，1=现代工作台）。静态是为了让页面不用每次重新读配置文件。
+        /// 当前界面模式（0=经典界面，1=现代风格）。静态是为了让页面不用每次重新读配置文件。
         /// </summary>
         public static int CurrentUiMode { get; private set; } = -1;
 
         /// <summary>
         /// 两套界面外壳：
         ///   0 = 经典：左侧 260 侧栏（头像 / 实例管理 / 当前版本 / 启动），主页右侧铺满。
-        ///   1 = 现代工作台：侧栏收起，主页自己切成「左侧账户卡+版本卡 / 右侧新闻」两栏。
+        ///   1 = 现代风格：外壳换成 Modrinth 风（48px 顶栏 + 72px 图标栏），
+        ///       主页自己切成「左侧账户卡+版本卡 / 右侧新闻」两栏。
         /// mode 传了就直接用（设置页刚改完，配置可能还没落盘），没传才去读配置。
         /// </summary>
         public void ApplyUiMode(int? mode = null)
@@ -1862,9 +2094,32 @@ namespace WinUi3_Minecraft_Launcher
             var workbench = value == 1;
             CurrentUiMode = workbench ? 1 : 0;
 
-            SidebarPanel.Visibility = workbench ? Visibility.Collapsed : Visibility.Visible;
-            SidebarColumn.Width = workbench ? new GridLength(0) : new GridLength(260);
-            NavBackdrop.Visibility = workbench ? Visibility.Visible : Visibility.Collapsed;
+            // alpha.3：两套外壳并存，只切 Visibility ——
+            //   经典界面（Classic）：原来的顶栏（品牌 + 四导航胶囊 + 公告/下载管理）+ 260px 侧栏，一点没动；
+            //   现代风格（Modern） ：Modrinth 风的 48px 顶栏（品牌 + 版本 + 启动 + 账户）+ 72px 图标栏。
+            if (SidebarPanel != null)
+                SidebarPanel.Visibility = workbench ? Visibility.Collapsed : Visibility.Visible;
+            if (ModernSidebarPanel != null)
+                ModernSidebarPanel.Visibility = workbench ? Visibility.Visible : Visibility.Collapsed;
+
+            if (AppTitleBar != null)
+                AppTitleBar.Visibility = workbench ? Visibility.Collapsed : Visibility.Visible;
+            if (ModernTitleBar != null)
+                ModernTitleBar.Visibility = workbench ? Visibility.Visible : Visibility.Collapsed;
+
+            SidebarColumn.Width = workbench ? new GridLength(72) : new GridLength(260);
+
+            // 两套的玻璃底托都不需要了：现代图标栏本身就是纯色画布
+            if (NavBackdrop != null) NavBackdrop.Visibility = Visibility.Collapsed;
+            if (ModernNavBackdrop != null) ModernNavBackdrop.Visibility = Visibility.Collapsed;
+
+            // 拖拽区跟着当前顶栏走。Collapsed 的元素不能当 TitleBar，所以放在 Visibility 之后。
+            try
+            {
+                if (workbench && ModernTitleBar != null) this.SetTitleBar(ModernTitleBar);
+                else if (!workbench && AppTitleBar != null) this.SetTitleBar(AppTitleBar);
+            }
+            catch { }
 
             // 背景光：玻璃得有东西可采样。现代 UI 给足，经典界面淡一点，免得两张皮。
             if (WorkbenchGlowLayer != null)
@@ -1889,34 +2144,17 @@ namespace WinUi3_Minecraft_Launcher
 
             ApplyGlassToCurrentTree();
 
-            LogService.Info($"[UI] 界面模式切换为 {(workbench ? "现代工作台" : "经典界面")}");
+            LogService.Info($"[UI] 界面模式切换为 {(workbench ? "现代风格" : "经典界面")}");
         }
 
         /// <summary>
-        /// 按当前模式给整棵视觉树套/撤真模糊玻璃（只处理 Tag="glass*" 的元素）。
-        /// 刚导航过来的页面元素还没量过尺寸，延后一帧再补一遍。
+        /// 已废弃：0.2.3-alpha.3 起材质换成窗口级 Mica，不再往元素里插模糊视觉。
+        /// 保留这个空方法是为了不让 NavButton_Click / 导航事件里的调用点改一遍
+        /// —— 那些地方就算将来加回来也不该再走 Win2D 那套（滚动时会整块变透明）。
         /// </summary>
         private void ApplyGlassToCurrentTree()
         {
-            var root = this.Content as DependencyObject;
-            if (root == null) return;
-
-            var on = CurrentUiMode == 1;
-
-            try
-            {
-                GlassService.ApplyToTree(root, on);
-
-                if (on)
-                {
-                    DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,
-                        () => GlassService.ApplyToTree(root, true));
-                }
-            }
-            catch (Exception ex)
-            {
-                LogService.Warn($"[Glass] 应用失败：{ex.Message}");
-            }
+            // 什么都不做。玻璃层已由 App.xaml 里的半透明色（LiquidGlass*）+ 窗口 Mica 代替。
         }
 
         /// <summary>给页面用的：打开账户对话框 / 实例管理 / 拿主窗口已经加载好的头像。</summary>
@@ -1959,6 +2197,21 @@ namespace WinUi3_Minecraft_Launcher
             try
             {
                 var baseDir = AppContext.BaseDirectory;
+
+                // 优先直接用 Logo_Modern 下现成的多尺寸 ICO（16/32/48/64/128 都在里面），
+                // 这样任务栏、Alt+Tab 的小图标不会被拉伸糊掉；没有才回退到 PNG → ICO。
+                var icoDir = Path.Combine(baseDir, "Logo_Modern");
+                if (Directory.Exists(icoDir))
+                {
+                    var built = Directory.EnumerateFiles(icoDir, "*.ico")
+                        .OrderByDescending(f => new FileInfo(f).Length)   // 尺寸最全的那个
+                        .FirstOrDefault();
+                    if (built != null)
+                    {
+                        _appWindow?.SetIcon(built);
+                        return;
+                    }
+                }
 
                 var source = new[]
                 {

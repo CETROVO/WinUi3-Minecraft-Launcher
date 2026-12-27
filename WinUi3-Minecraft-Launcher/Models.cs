@@ -131,7 +131,19 @@ namespace WinUi3_Minecraft_Launcher
         public string AccountAuthServerUrl { get; set; } = "";
 
         /// <summary>微软账号的 refresh_token。存着它下次启动就能免密续登，通常 90 天有效。</summary>
+        /// <remarks>多账户之后这个字段只是「当前账户的镜像」，真实数据在 Accounts 里。</remarks>
         public string AccountRefreshToken { get; set; } = "";
+
+        // ===== 多账户（0.2.3-alpha.3 起）=====
+
+        /// <summary>
+        /// 账户列表。老版本只有上面那组 AccountType/AccountUsername/... 平铺字段，
+        /// AccountStore.Load() 发现列表为空时会拿它们造出第一条，升级不丢登录态。
+        /// </summary>
+        public List<AccountEntry> Accounts { get; set; } = new();
+
+        /// <summary>当前激活账户在 Accounts 里的 Id。空则自动取最近使用的那个。</summary>
+        public string ActiveAccountId { get; set; } = "";
     }
 
     public class AppState

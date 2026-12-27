@@ -3974,7 +3974,7 @@
     "C:\\Program Files (x86)\\Microsoft Visual Studio\\Shared\\NuGetPackages": {}
   },
   "project": {
-    "version": "0.2.2-alpha.2",
+    "version": "0.2.3-alpha.3",
     "restore": {
       "projectUniqueName": "C:\\VS\\WML\\WinUi3-Minecraft-Launcher\\WinUi3-Minecraft-Launcher\\WinUi3-Minecraft-Launcher.csproj",
       "projectName": "WinUi3-Minecraft-Launcher",

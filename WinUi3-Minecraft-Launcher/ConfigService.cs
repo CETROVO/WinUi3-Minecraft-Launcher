@@ -330,6 +330,13 @@ namespace WinUi3_Minecraft_Launcher
                         case "AccountAccessToken": config.AccountAccessToken = val; break;
                         case "AccountAuthServerUrl": config.AccountAuthServerUrl = val; break;
                         case "AccountRefreshToken": config.AccountRefreshToken = val; break;
+
+                        // 多账户：整份列表压成一行 JSON（值里允许出现 = 和逗号，Split('=',2) 不会破）
+                        case "Accounts":
+                            try { config.Accounts = JsonSerializer.Deserialize<List<AccountEntry>>(val) ?? new(); }
+                            catch { config.Accounts = new(); }
+                            break;
+                        case "ActiveAccountId": config.ActiveAccountId = val; break;
                     }
                 }
             }
@@ -435,7 +442,9 @@ namespace WinUi3_Minecraft_Launcher
                     $"AccountUuid={config.AccountUuid}",
                     $"AccountAccessToken={config.AccountAccessToken}",
                     $"AccountAuthServerUrl={config.AccountAuthServerUrl}",
-                    $"AccountRefreshToken={config.AccountRefreshToken}"
+                    $"AccountRefreshToken={config.AccountRefreshToken}",
+                    $"Accounts={JsonSerializer.Serialize(config.Accounts)}",
+                    $"ActiveAccountId={config.ActiveAccountId}"
                 };
 
                 // 原子写：先落临时文件再整体替换，写到一半崩溃也不会留下半截配置

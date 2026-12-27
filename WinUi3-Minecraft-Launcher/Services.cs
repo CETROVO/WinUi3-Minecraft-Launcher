@@ -75,6 +75,31 @@ namespace WinUi3_Minecraft_Launcher
     {
         public static AccountInfo Current { get; } = new AccountInfo();
 
+        // ===== 多账户入口（0.2.3-alpha.3 起）=====
+        // Current 仍然是运行时唯一真相，所有老代码照旧读它；
+        // 这些方法只是让它和 AccountStore 里的列表保持同步。
+
+        /// <summary>账户列表（按最近使用倒序），界面直接绑它。</summary>
+        public static System.Collections.ObjectModel.ObservableCollection<AccountEntry> Accounts => AccountStore.Accounts;
+
+        /// <summary>当前激活的账户条目，可能为 null（列表还没装载时）。</summary>
+        public static AccountEntry? ActiveEntry => AccountStore.Active;
+
+        /// <summary>切到指定账户：更新指针、把凭据灌进 Current、落盘。</summary>
+        public static bool SwitchTo(string id)
+        {
+            if (!AccountStore.SetActive(id)) return false;
+            AccountStore.Persist();
+            return true;
+        }
+
+        /// <summary>把 Current 的现状（含刷新后的令牌）写回条目并落盘。</summary>
+        public static void CommitCurrent(string? refreshToken = null)
+        {
+            AccountStore.SyncFromCurrent(refreshToken);
+            AccountStore.Persist();
+        }
+
         public static string GetTypeDisplayName()
         {
             return Current.Type switch

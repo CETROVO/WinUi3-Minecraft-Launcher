@@ -8,637 +8,637 @@
     mc:Ignorable="d"
     Background="Transparent">
 
-    <Grid Padding="20">
-        <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="160" />
-            <ColumnDefinition Width="*" />
-        </Grid.ColumnDefinitions>
+	<Grid Padding="20">
+		<Grid.ColumnDefinitions>
+			<ColumnDefinition Width="160" />
+			<ColumnDefinition Width="*" />
+		</Grid.ColumnDefinitions>
 
-        <!-- 左侧导航 -->
-        <ListView x:Name="SettingsNavList" Grid.Column="0" Background="Transparent" SelectionChanged="SettingsNavList_SelectionChanged" Margin="0,0,20,0">
-            <ListView.ItemContainerStyle>
-                <Style TargetType="ListViewItem">
-                    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-                    <Setter Property="Padding" Value="0"/>
-                    <Setter Property="Margin" Value="0,0,0,4"/>
-                </Style>
-            </ListView.ItemContainerStyle>
-            <ListView.ItemTemplate>
-                <DataTemplate x:DataType="x:String">
-                    <Grid MinHeight="44" Padding="16,10" CornerRadius="6">
-                        <TextBlock Text="{x:Bind}" FontSize="15" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
-                    </Grid>
-                </DataTemplate>
-            </ListView.ItemTemplate>
-        </ListView>
+		<!-- 左侧导航 -->
+		<ListView x:Name="SettingsNavList" Grid.Column="0" Background="Transparent" SelectionChanged="SettingsNavList_SelectionChanged" Margin="0,0,20,0">
+			<ListView.ItemContainerStyle>
+				<Style TargetType="ListViewItem">
+					<Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+					<Setter Property="Padding" Value="0"/>
+					<Setter Property="Margin" Value="0,0,0,4"/>
+				</Style>
+			</ListView.ItemContainerStyle>
+			<ListView.ItemTemplate>
+				<DataTemplate x:DataType="x:String">
+					<Grid MinHeight="44" Padding="16,10" CornerRadius="6">
+						<TextBlock Text="{x:Bind}" FontSize="15" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
+					</Grid>
+				</DataTemplate>
+			</ListView.ItemTemplate>
+		</ListView>
 
-        <!-- 右侧内容 -->
-        <Grid Grid.Column="1">
+		<!-- 右侧内容 -->
+		<Grid Grid.Column="1">
 
-            <!-- 面板 1：启动 -->
-            <ScrollViewer x:Name="StartupPanel" VerticalScrollBarVisibility="Auto">
-                <StackPanel Spacing="20" MaxWidth="1000">
-                    <!-- 启动选项 -->
-                    <Expander Tag="glass12" HorizontalAlignment="Stretch" IsExpanded="True" Background="{ThemeResource LiquidGlassBrush}">
-                        <Expander.Header>
-                            <TextBlock Text="启动选项" FontSize="16" FontWeight="SemiBold" Foreground="#0078D4" Margin="0,10,0,10"/>
-                        </Expander.Header>
-                        <Grid RowSpacing="12" ColumnSpacing="16" Margin="0,10,0,20">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="120" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                            </Grid.RowDefinitions>
+			<!-- 面板 1：启动 -->
+			<ScrollViewer x:Name="StartupPanel" VerticalScrollBarVisibility="Auto">
+				<StackPanel Spacing="20" MaxWidth="1000">
+					<!-- 启动选项 -->
+					<Expander HorizontalAlignment="Stretch" IsExpanded="True" Background="{ThemeResource LiquidGlassBrush}">
+						<Expander.Header>
+							<TextBlock Text="启动选项" FontSize="16" FontWeight="SemiBold" Foreground="#0078D4" Margin="0,10,0,10"/>
+						</Expander.Header>
+						<Grid RowSpacing="12" ColumnSpacing="16" Margin="0,10,0,20">
+							<Grid.ColumnDefinitions>
+								<ColumnDefinition Width="120" />
+								<ColumnDefinition Width="*" />
+							</Grid.ColumnDefinitions>
+							<Grid.RowDefinitions>
+								<RowDefinition Height="Auto" />
+								<RowDefinition Height="Auto" />
+								<RowDefinition Height="Auto" />
+								<RowDefinition Height="Auto" />
+							</Grid.RowDefinitions>
 
-                            <TextBlock Grid.Row="0" Grid.Column="0" Text="默认版本隔离" VerticalAlignment="Center" />
-                            <ComboBox Grid.Row="0" Grid.Column="1" x:Name="IsolationComboBox" HorizontalAlignment="Stretch" SelectionChanged="IsolationComboBox_SelectionChanged">
-                                <ComboBoxItem Content="隔离所有版本" />
-                                <ComboBoxItem Content="智能版本隔离" />
-                                <ComboBoxItem Content="关闭隔离" />
-                            </ComboBox>
+							<TextBlock Grid.Row="0" Grid.Column="0" Text="默认版本隔离" VerticalAlignment="Center" />
+							<ComboBox Grid.Row="0" Grid.Column="1" x:Name="IsolationComboBox" HorizontalAlignment="Stretch" SelectionChanged="IsolationComboBox_SelectionChanged">
+								<ComboBoxItem Content="隔离所有版本" />
+								<ComboBoxItem Content="智能版本隔离" />
+								<ComboBoxItem Content="关闭隔离" />
+							</ComboBox>
 
-                            <TextBlock Grid.Row="1" Grid.Column="0" Text="启动器可见性" VerticalAlignment="Center" />
-                            <ComboBox Grid.Row="1" Grid.Column="1" x:Name="LauncherVisibilityComboBox" HorizontalAlignment="Stretch" SelectionChanged="LauncherVisibilityComboBox_SelectionChanged">
-                                <ComboBoxItem Content="游戏启动后仍保持不变" />
-                                <ComboBoxItem Content="游戏启动后最小化" />
-                            </ComboBox>
+							<TextBlock Grid.Row="1" Grid.Column="0" Text="启动器可见性" VerticalAlignment="Center" />
+							<ComboBox Grid.Row="1" Grid.Column="1" x:Name="LauncherVisibilityComboBox" HorizontalAlignment="Stretch" SelectionChanged="LauncherVisibilityComboBox_SelectionChanged">
+								<ComboBoxItem Content="游戏启动后仍保持不变" />
+								<ComboBoxItem Content="游戏启动后最小化" />
+							</ComboBox>
 
-                            <TextBlock Grid.Row="2" Grid.Column="0" Text="进程优先级" VerticalAlignment="Center" />
-                            <ComboBox Grid.Row="2" Grid.Column="1" x:Name="ProcessPriorityComboBox" HorizontalAlignment="Stretch" SelectionChanged="ProcessPriorityComboBox_SelectionChanged">
-                                <ComboBoxItem Content="低" />
-                                <ComboBoxItem Content="中（平衡）" />
-                                <ComboBoxItem Content="高" />
-                            </ComboBox>
+							<TextBlock Grid.Row="2" Grid.Column="0" Text="进程优先级" VerticalAlignment="Center" />
+							<ComboBox Grid.Row="2" Grid.Column="1" x:Name="ProcessPriorityComboBox" HorizontalAlignment="Stretch" SelectionChanged="ProcessPriorityComboBox_SelectionChanged">
+								<ComboBoxItem Content="低" />
+								<ComboBoxItem Content="中（平衡）" />
+								<ComboBoxItem Content="高" />
+							</ComboBox>
 
-                            <TextBlock Grid.Row="3" Grid.Column="0" Text="窗口大小" VerticalAlignment="Center" />
-                            <ComboBox Grid.Row="3" Grid.Column="1" x:Name="WindowSizeComboBox" HorizontalAlignment="Stretch" SelectionChanged="WindowSizeComboBox_SelectionChanged">
-                                <ComboBoxItem Content="默认" />
-                                <ComboBoxItem Content="最大化" />
-                            </ComboBox>
-                        </Grid>
-                    </Expander>
+							<TextBlock Grid.Row="3" Grid.Column="0" Text="窗口大小" VerticalAlignment="Center" />
+							<ComboBox Grid.Row="3" Grid.Column="1" x:Name="WindowSizeComboBox" HorizontalAlignment="Stretch" SelectionChanged="WindowSizeComboBox_SelectionChanged">
+								<ComboBoxItem Content="默认" />
+								<ComboBoxItem Content="最大化" />
+							</ComboBox>
+						</Grid>
+					</Expander>
 
-                    <!-- 内存分配 -->
-                    <Expander Tag="glass12" HorizontalAlignment="Stretch" IsExpanded="True" Background="{ThemeResource LiquidGlassBrush}">
-                        <Expander.Header>
-                            <TextBlock Text="内存分配" FontSize="16" FontWeight="SemiBold" Foreground="#0078D4" Margin="0,10,0,10"/>
-                        </Expander.Header>
-                        <StackPanel Spacing="15" Margin="0,10,0,20">
-                            <RadioButton x:Name="AutoMemoryRadio" Content="自动配置" GroupName="MemoryMode" Checked="MemoryMode_Checked"/>
-                            <StackPanel Orientation="Horizontal" Spacing="10">
-                                <RadioButton x:Name="CustomMemoryRadio" Content="自定义" GroupName="MemoryMode" Checked="MemoryMode_Checked"/>
-                                <Slider x:Name="MemorySlider" Width="400" Minimum="1024" Maximum="32768" StepFrequency="512" Value="4096" ValueChanged="MemorySlider_ValueChanged"/>
-                                <TextBlock x:Name="MemorySliderText" VerticalAlignment="Center" Text="4096 MB"/>
-                            </StackPanel>
+					<!-- 内存分配 -->
+					<Expander HorizontalAlignment="Stretch" IsExpanded="True" Background="{ThemeResource LiquidGlassBrush}">
+						<Expander.Header>
+							<TextBlock Text="内存分配" FontSize="16" FontWeight="SemiBold" Foreground="#0078D4" Margin="0,10,0,10"/>
+						</Expander.Header>
+						<StackPanel Spacing="15" Margin="0,10,0,20">
+							<RadioButton x:Name="AutoMemoryRadio" Content="自动配置" GroupName="MemoryMode" Checked="MemoryMode_Checked"/>
+							<StackPanel Orientation="Horizontal" Spacing="10">
+								<RadioButton x:Name="CustomMemoryRadio" Content="自定义" GroupName="MemoryMode" Checked="MemoryMode_Checked"/>
+								<Slider x:Name="MemorySlider" Width="400" Minimum="1024" Maximum="32768" StepFrequency="512" Value="4096" ValueChanged="MemorySlider_ValueChanged"/>
+								<TextBlock x:Name="MemorySliderText" VerticalAlignment="Center" Text="4096 MB"/>
+							</StackPanel>
 
-                            <Grid RowSpacing="5" Margin="0,15,0,0">
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto"/>
-                                    <RowDefinition Height="Auto"/>
-                                    <RowDefinition Height="Auto"/>
-                                </Grid.RowDefinitions>
-                                <Grid Grid.Row="0" ColumnSpacing="10">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="*"/>
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Text="已使用内存" FontSize="12" Foreground="Gray"/>
-                                    <TextBlock Grid.Column="1" Text="游戏分配" FontSize="12" Foreground="Gray" HorizontalAlignment="Right"/>
-                                </Grid>
-                                <Grid Grid.Row="1" Height="8" Margin="0,5,0,5">
-                                    <Border Background="#220078D4" CornerRadius="4" />
-                                    <Border x:Name="UsedMemoryBar" Background="#0078D4" HorizontalAlignment="Left" CornerRadius="4" Width="300" />
-                                    <Border x:Name="AllocatedMemoryBar" Background="#880078D4" HorizontalAlignment="Left" CornerRadius="0,4,4,0" Width="100" Margin="300,0,0,0"/>
-                                </Grid>
-                                <Grid Grid.Row="2" ColumnSpacing="10">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="*"/>
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock x:Name="UsedMemoryText" FontSize="16" Text="8.9 GB / 15.7 GB"/>
-                                    <TextBlock Grid.Column="1" x:Name="AllocatedMemoryText" FontSize="16" Text="4.5 GB" HorizontalAlignment="Right"/>
-                                </Grid>
-                            </Grid>
-                        </StackPanel>
-                    </Expander>
+							<Grid RowSpacing="5" Margin="0,15,0,0">
+								<Grid.RowDefinitions>
+									<RowDefinition Height="Auto"/>
+									<RowDefinition Height="Auto"/>
+									<RowDefinition Height="Auto"/>
+								</Grid.RowDefinitions>
+								<Grid Grid.Row="0" ColumnSpacing="10">
+									<Grid.ColumnDefinitions>
+										<ColumnDefinition Width="*"/>
+										<ColumnDefinition Width="*"/>
+									</Grid.ColumnDefinitions>
+									<TextBlock Text="已使用内存" FontSize="12" Foreground="Gray"/>
+									<TextBlock Grid.Column="1" Text="游戏分配" FontSize="12" Foreground="Gray" HorizontalAlignment="Right"/>
+								</Grid>
+								<Grid Grid.Row="1" Height="8" Margin="0,5,0,5">
+									<Border Background="#220078D4" CornerRadius="4" />
+									<Border x:Name="UsedMemoryBar" Background="#0078D4" HorizontalAlignment="Left" CornerRadius="4" Width="300" />
+									<Border x:Name="AllocatedMemoryBar" Background="#880078D4" HorizontalAlignment="Left" CornerRadius="0,4,4,0" Width="100" Margin="300,0,0,0"/>
+								</Grid>
+								<Grid Grid.Row="2" ColumnSpacing="10">
+									<Grid.ColumnDefinitions>
+										<ColumnDefinition Width="*"/>
+										<ColumnDefinition Width="*"/>
+									</Grid.ColumnDefinitions>
+									<TextBlock x:Name="UsedMemoryText" FontSize="16" Text="8.9 GB / 15.7 GB"/>
+									<TextBlock Grid.Column="1" x:Name="AllocatedMemoryText" FontSize="16" Text="4.5 GB" HorizontalAlignment="Right"/>
+								</Grid>
+							</Grid>
+						</StackPanel>
+					</Expander>
 
-                    <!-- 高级选项 -->
-                    <Expander Tag="glass12" HorizontalAlignment="Stretch" IsExpanded="True" Background="{ThemeResource LiquidGlassBrush}">
-                        <Expander.Header>
-                            <TextBlock Text="高级选项" FontSize="16" FontWeight="SemiBold" Foreground="#0078D4" Margin="0,10,0,10"/>
-                        </Expander.Header>
+					<!-- 高级选项 -->
+					<Expander HorizontalAlignment="Stretch" IsExpanded="True" Background="{ThemeResource LiquidGlassBrush}">
+						<Expander.Header>
+							<TextBlock Text="高级选项" FontSize="16" FontWeight="SemiBold" Foreground="#0078D4" Margin="0,10,0,10"/>
+						</Expander.Header>
 
-                        <StackPanel Margin="0,10,0,20">
-                            <Grid RowSpacing="12" ColumnSpacing="16">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="120" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="Auto" />
-                                </Grid.RowDefinitions>
+						<StackPanel Margin="0,10,0,20">
+							<Grid RowSpacing="12" ColumnSpacing="16">
+								<Grid.ColumnDefinitions>
+									<ColumnDefinition Width="120" />
+									<ColumnDefinition Width="*" />
+								</Grid.ColumnDefinitions>
+								<Grid.RowDefinitions>
+									<RowDefinition Height="Auto" />
+									<RowDefinition Height="Auto" />
+									<RowDefinition Height="Auto" />
+									<RowDefinition Height="Auto" />
+									<RowDefinition Height="Auto" />
+								</Grid.RowDefinitions>
 
-                                <TextBlock Grid.Row="0" Grid.Column="0" Text="Java 虚拟机参数" VerticalAlignment="Center" />
-                                <TextBox Grid.Row="0" Grid.Column="1" x:Name="JvmArgsTextBox" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="80" TextChanged="JvmArgsTextBox_TextChanged"/>
+								<TextBlock Grid.Row="0" Grid.Column="0" Text="Java 虚拟机参数" VerticalAlignment="Center" />
+								<TextBox Grid.Row="0" Grid.Column="1" x:Name="JvmArgsTextBox" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="80" TextChanged="JvmArgsTextBox_TextChanged"/>
 
-                                <TextBlock Grid.Row="1" Grid.Column="0" Text="游戏参数" VerticalAlignment="Center" />
-                                <TextBox Grid.Row="1" Grid.Column="1" x:Name="GameArgsTextBox" TextChanged="GameArgsTextBox_TextChanged"/>
+								<TextBlock Grid.Row="1" Grid.Column="0" Text="游戏参数" VerticalAlignment="Center" />
+								<TextBox Grid.Row="1" Grid.Column="1" x:Name="GameArgsTextBox" TextChanged="GameArgsTextBox_TextChanged"/>
 
-                                <TextBlock Grid.Row="2" Grid.Column="0" Text="启动前执行命令" VerticalAlignment="Center" />
-                                <TextBox Grid.Row="2" Grid.Column="1" x:Name="PreLaunchCommandTextBox" TextChanged="PreLaunchCommandTextBox_TextChanged"/>
+								<TextBlock Grid.Row="2" Grid.Column="0" Text="启动前执行命令" VerticalAlignment="Center" />
+								<TextBox Grid.Row="2" Grid.Column="1" x:Name="PreLaunchCommandTextBox" TextChanged="PreLaunchCommandTextBox_TextChanged"/>
 
-                                <TextBlock Grid.Row="3" Grid.Column="0" Text="Java 列表" VerticalAlignment="Center" />
-                                <Grid Grid.Row="3" Grid.Column="1" ColumnSpacing="10">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <ComboBox x:Name="JavaListComboBox" HorizontalAlignment="Stretch" SelectionChanged="JavaListComboBox_SelectionChanged"/>
-                                    <Button Grid.Column="1" Content="刷新" Click="RefreshJavaList_Click" Height="32" CornerRadius="4"/>
-                                </Grid>
+								<TextBlock Grid.Row="3" Grid.Column="0" Text="Java 列表" VerticalAlignment="Center" />
+								<Grid Grid.Row="3" Grid.Column="1" ColumnSpacing="10">
+									<Grid.ColumnDefinitions>
+										<ColumnDefinition Width="*"/>
+										<ColumnDefinition Width="Auto"/>
+									</Grid.ColumnDefinitions>
+									<ComboBox x:Name="JavaListComboBox" HorizontalAlignment="Stretch" SelectionChanged="JavaListComboBox_SelectionChanged"/>
+									<Button Grid.Column="1" Content="刷新" Click="RefreshJavaList_Click" Height="32" CornerRadius="4"/>
+								</Grid>
 
-                                <TextBlock Grid.Row="4" Grid.Column="0" Text="内存管理" VerticalAlignment="Center" />
-                                <ComboBox Grid.Row="4" Grid.Column="1" x:Name="MemoryAlgorithmComboBox" HorizontalAlignment="Stretch" SelectionChanged="MemoryAlgorithmComboBox_SelectionChanged">
-                                    <ComboBoxItem Content="默认" />
-                                    <ComboBoxItem Content="调优 G1GC" />
-                                </ComboBox>
-                            </Grid>
+								<TextBlock Grid.Row="4" Grid.Column="0" Text="内存管理" VerticalAlignment="Center" />
+								<ComboBox Grid.Row="4" Grid.Column="1" x:Name="MemoryAlgorithmComboBox" HorizontalAlignment="Stretch" SelectionChanged="MemoryAlgorithmComboBox_SelectionChanged">
+									<ComboBoxItem Content="默认" />
+									<ComboBoxItem Content="调优 G1GC" />
+								</ComboBox>
+							</Grid>
 
-                            <StackPanel Spacing="10" Margin="136,15,0,0">
-                                <CheckBox x:Name="DisableLaunchWrapperCheckBox" Content="禁用 Java Launch Wrapper" Checked="DisableLaunchWrapperCheckBox_Changed" Unchecked="DisableLaunchWrapperCheckBox_Changed"/>
-                                <CheckBox x:Name="DisableUnsafeAgentCheckBox" Content="禁用 LWJGL Unsafe Agent" Checked="DisableUnsafeAgentCheckBox_Changed" Unchecked="DisableUnsafeAgentCheckBox_Changed"/>
-                                <CheckBox x:Name="UseHighPerformanceGpuCheckBox" Content="使用高性能显卡" Checked="UseHighPerformanceGpuCheckBox_Changed" Unchecked="UseHighPerformanceGpuCheckBox_Changed"/>
-                            </StackPanel>
-                        </StackPanel>
-                    </Expander>
-                </StackPanel>
-            </ScrollViewer>
+							<StackPanel Spacing="10" Margin="136,15,0,0">
+								<CheckBox x:Name="DisableLaunchWrapperCheckBox" Content="禁用 Java Launch Wrapper" Checked="DisableLaunchWrapperCheckBox_Changed" Unchecked="DisableLaunchWrapperCheckBox_Changed"/>
+								<CheckBox x:Name="DisableUnsafeAgentCheckBox" Content="禁用 LWJGL Unsafe Agent" Checked="DisableUnsafeAgentCheckBox_Changed" Unchecked="DisableUnsafeAgentCheckBox_Changed"/>
+								<CheckBox x:Name="UseHighPerformanceGpuCheckBox" Content="使用高性能显卡" Checked="UseHighPerformanceGpuCheckBox_Changed" Unchecked="UseHighPerformanceGpuCheckBox_Changed"/>
+							</StackPanel>
+						</StackPanel>
+					</Expander>
+				</StackPanel>
+			</ScrollViewer>
 
-            <!-- 面板 2：更新（内容整块靠左） -->
-            <ScrollViewer x:Name="UpdatePanel" HorizontalContentAlignment="Left" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
-                <StackPanel Spacing="20" MaxWidth="1000" HorizontalAlignment="Left">
-                    <Expander Tag="glass12" HorizontalAlignment="Stretch" IsExpanded="True" Background="{ThemeResource LiquidGlassBrush}">
-                        <Expander.Header>
-                            <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,10,0,10">
-                                <TextBlock Text="启动器更新" FontSize="16" FontWeight="SemiBold" Foreground="#0078D4" VerticalAlignment="Center"/>
-                                <TextBlock Text="（更新服务器在国外，超时属于正常现象）" FontSize="12" Foreground="Gray" VerticalAlignment="Center"/>
-                            </StackPanel>
-                        </Expander.Header>
+			<!-- 面板 2：更新（内容整块靠左） -->
+			<ScrollViewer x:Name="UpdatePanel" HorizontalContentAlignment="Left" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+				<StackPanel Spacing="20" MaxWidth="1000" HorizontalAlignment="Left">
+					<Expander HorizontalAlignment="Stretch" IsExpanded="True" Background="{ThemeResource LiquidGlassBrush}">
+						<Expander.Header>
+							<StackPanel Orientation="Horizontal" Spacing="10" Margin="0,10,0,10">
+								<TextBlock Text="启动器更新" FontSize="16" FontWeight="SemiBold" Foreground="#0078D4" VerticalAlignment="Center"/>
+								<TextBlock Text="（更新服务器在国外，超时属于正常现象）" FontSize="12" Foreground="Gray" VerticalAlignment="Center"/>
+							</StackPanel>
+						</Expander.Header>
 
-                        <StackPanel Spacing="14" Margin="0,10,0,20" HorizontalAlignment="Left" MinWidth="520">
+						<StackPanel Spacing="14" Margin="0,10,0,20" HorizontalAlignment="Left" MinWidth="520">
 
-                            <ToggleSwitch x:Name="EnableAutoUpdateToggle" Header="启动时自动检查更新" IsOn="True" Toggled="EnableAutoUpdateToggle_Toggled" HorizontalAlignment="Left"/>
+							<ToggleSwitch x:Name="EnableAutoUpdateToggle" Header="启动时自动检查更新" IsOn="True" Toggled="EnableAutoUpdateToggle_Toggled" HorizontalAlignment="Left"/>
 
-                            <TextBlock Text="更新通道" Margin="0,10,0,0" FontWeight="SemiBold" HorizontalAlignment="Left"/>
-                            <ComboBox x:Name="UpdateChannelComboBox" HorizontalAlignment="Left" MinWidth="520" SelectionChanged="UpdateChannelComboBox_SelectionChanged">
-                                <ComboBoxItem Content="获取正式版更新 (Release)" />
-                                <ComboBoxItem Content="获取 Beta 版更新 (Pre-release, 不推荐)" />
-                            </ComboBox>
+							<TextBlock Text="更新通道" Margin="0,10,0,0" FontWeight="SemiBold" HorizontalAlignment="Left"/>
+							<ComboBox x:Name="UpdateChannelComboBox" HorizontalAlignment="Left" MinWidth="520" SelectionChanged="UpdateChannelComboBox_SelectionChanged">
+								<ComboBoxItem Content="获取正式版更新 (Release)" />
+								<ComboBoxItem Content="获取 Beta 版更新 (Pre-release, 不推荐)" />
+							</ComboBox>
 
-                            <!-- 检查完、发现新版本后「下载更新」按钮才出现 -->
-                            <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,15,0,0" HorizontalAlignment="Left">
-                                <Button x:Name="CheckUpdateButton" Content="立即检查更新" Width="150" Height="36" CornerRadius="4" Background="#0078D4" Foreground="White" Click="CheckUpdate_Click"/>
-                                <Button x:Name="DownloadUpdateButton" Content="下载更新" Width="130" Height="36" CornerRadius="4" Background="#0078D4" Foreground="White" Visibility="Collapsed" Click="DownloadUpdate_Click"/>
-                            </StackPanel>
+							<!-- 检查完、发现新版本后「下载更新」按钮才出现 -->
+							<StackPanel Orientation="Horizontal" Spacing="10" Margin="0,15,0,0" HorizontalAlignment="Left">
+								<Button x:Name="CheckUpdateButton" Content="立即检查更新" Width="150" Height="36" CornerRadius="4" Background="#0078D4" Foreground="White" Click="CheckUpdate_Click"/>
+								<Button x:Name="DownloadUpdateButton" Content="下载更新" Width="130" Height="36" CornerRadius="4" Background="#0078D4" Foreground="White" Visibility="Collapsed" Click="DownloadUpdate_Click"/>
+							</StackPanel>
 
-                            <ProgressBar x:Name="UpdateProgressBar" Minimum="0" Maximum="100" Value="0" Height="4" Visibility="Collapsed" HorizontalAlignment="Stretch"/>
+							<ProgressBar x:Name="UpdateProgressBar" Minimum="0" Maximum="100" Value="0" Height="4" Visibility="Collapsed" HorizontalAlignment="Stretch"/>
 
-                            <!-- 更新状态与日志展示区 -->
-                            <Border x:Name="UpdateStatusBorder" Background="{ThemeResource LiquidGlassBrush}" CornerRadius="8" Padding="16" Margin="0,15,0,0" Visibility="Visible" HorizontalAlignment="Stretch">
-                                <StackPanel Spacing="10" HorizontalAlignment="Stretch">
-                                    <TextBlock x:Name="UpdateStatusText" Text="WML 正在初始化..." FontSize="15" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" TextWrapping="Wrap" HorizontalAlignment="Left"/>
-                                    <ScrollViewer x:Name="ReleaseNotesScrollViewer" MaxHeight="200" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
-                                        <TextBlock x:Name="ReleaseNotesText" Text="" FontSize="13" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
-                                    </ScrollViewer>
-                                </StackPanel>
-                            </Border>
+							<!-- 更新状态与日志展示区 -->
+							<Border x:Name="UpdateStatusBorder" Background="{ThemeResource LiquidGlassBrush}" CornerRadius="8" Padding="16" Margin="0,15,0,0" Visibility="Visible" HorizontalAlignment="Stretch">
+								<StackPanel Spacing="10" HorizontalAlignment="Stretch">
+									<TextBlock x:Name="UpdateStatusText" Text="WML 正在初始化..." FontSize="15" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" TextWrapping="Wrap" HorizontalAlignment="Left"/>
+									<ScrollViewer x:Name="ReleaseNotesScrollViewer" MaxHeight="200" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+										<TextBlock x:Name="ReleaseNotesText" Text="" FontSize="13" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+									</ScrollViewer>
+								</StackPanel>
+							</Border>
 
-                        </StackPanel>
-                    </Expander>
-                </StackPanel>
-            </ScrollViewer>
-            <!-- 面板 2.5：个性化 -->
-            <ScrollViewer x:Name="PersonalizationPanel" HorizontalContentAlignment="Left" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
-                <StackPanel Spacing="20" MaxWidth="1000" HorizontalAlignment="Left">
+						</StackPanel>
+					</Expander>
+				</StackPanel>
+			</ScrollViewer>
+			<!-- 面板 2.5：个性化 -->
+			<ScrollViewer x:Name="PersonalizationPanel" HorizontalContentAlignment="Left" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+				<StackPanel Spacing="20" MaxWidth="1000" HorizontalAlignment="Left">
 
-                    <Expander Tag="glass12" HorizontalAlignment="Stretch" IsExpanded="True" Background="{ThemeResource LiquidGlassBrush}">
-                        <Expander.Header>
-                            <TextBlock Text="界面模式" FontSize="16" FontWeight="SemiBold" Foreground="#0078D4" Margin="0,10,0,10"/>
-                        </Expander.Header>
-                        <StackPanel Spacing="12" Margin="0,10,0,20" HorizontalAlignment="Left" MinWidth="520">
-                            <TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+					<Expander HorizontalAlignment="Stretch" IsExpanded="True" Background="{ThemeResource LiquidGlassBrush}">
+						<Expander.Header>
+							<TextBlock Text="界面模式" FontSize="16" FontWeight="SemiBold" Foreground="#0078D4" Margin="0,10,0,10"/>
+						</Expander.Header>
+						<StackPanel Spacing="12" Margin="0,10,0,20" HorizontalAlignment="Left" MinWidth="520">
+							<TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                        Text="经典界面：左侧一直显示账号、版本列表和启动按钮，主页是整页新闻，和以前一样。"/>
-                            <TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                       Text="现代工作台：收起左侧栏，主页切成两栏——左边是账户卡和版本/启动卡，右边还是新闻。切换立即生效，不用重启。"/>
-                            <ComboBox x:Name="UiModeComboBox" HorizontalAlignment="Left" MinWidth="360" SelectionChanged="UiModeComboBox_SelectionChanged">
-                                <ComboBoxItem Content="经典界面"/>
-                                <ComboBoxItem Content="现代工作台"/>
-                            </ComboBox>
-                        </StackPanel>
-                    </Expander>
+							<TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                       Text="现代风格：侧栏收成 72px 图标栏，顶栏放品牌、当前版本和启动按钮，主页切成两栏——左边是账户卡和版本/启动卡，右边还是新闻。切换立即生效，不用重启。"/>
+							<ComboBox x:Name="UiModeComboBox" HorizontalAlignment="Left" MinWidth="360" SelectionChanged="UiModeComboBox_SelectionChanged">
+								<ComboBoxItem Content="经典界面"/>
+								<ComboBoxItem Content="现代风格"/>
+							</ComboBox>
+						</StackPanel>
+					</Expander>
 
-                    <Expander Tag="glass12" HorizontalAlignment="Stretch" IsExpanded="True" Background="{ThemeResource LiquidGlassBrush}">
-                        <Expander.Header>
-                            <TextBlock Text="外观模式" FontSize="16" FontWeight="SemiBold" Foreground="#0078D4" Margin="0,10,0,10"/>
-                        </Expander.Header>
-                        <StackPanel Spacing="12" Margin="0,10,0,20" HorizontalAlignment="Left" MinWidth="520">
-                            <TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+					<Expander HorizontalAlignment="Stretch" IsExpanded="True" Background="{ThemeResource LiquidGlassBrush}">
+						<Expander.Header>
+							<TextBlock Text="外观模式" FontSize="16" FontWeight="SemiBold" Foreground="#0078D4" Margin="0,10,0,10"/>
+						</Expander.Header>
+						<StackPanel Spacing="12" Margin="0,10,0,20" HorizontalAlignment="Left" MinWidth="520">
+							<TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                        Text="默认跟随系统：你在 Windows 设置里切换深色/浅色，启动器会立刻跟着变，不用重启。选「浅色」或「深色」则固定成那一种，不再受系统影响。"/>
-                            <ComboBox x:Name="AppThemeComboBox" HorizontalAlignment="Left" MinWidth="360" SelectionChanged="AppThemeComboBox_SelectionChanged">
-                                <ComboBoxItem Content="跟随系统"/>
-                                <ComboBoxItem Content="浅色"/>
-                                <ComboBoxItem Content="深色"/>
-                            </ComboBox>
-                        </StackPanel>
-                    </Expander>
+							<ComboBox x:Name="AppThemeComboBox" HorizontalAlignment="Left" MinWidth="360" SelectionChanged="AppThemeComboBox_SelectionChanged">
+								<ComboBoxItem Content="跟随系统"/>
+								<ComboBoxItem Content="浅色"/>
+								<ComboBoxItem Content="深色"/>
+							</ComboBox>
+						</StackPanel>
+					</Expander>
 
-                    <Expander Tag="glass12" HorizontalAlignment="Stretch" IsExpanded="True" Background="{ThemeResource LiquidGlassBrush}">
-                        <Expander.Header>
-                            <TextBlock Text="颜色主题" FontSize="16" FontWeight="SemiBold" Foreground="#0078D4" Margin="0,10,0,10"/>
-                        </Expander.Header>
-                        <StackPanel Spacing="12" Margin="0,10,0,20" HorizontalAlignment="Left" MinWidth="520">
-                            <TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+					<Expander HorizontalAlignment="Stretch" IsExpanded="True" Background="{ThemeResource LiquidGlassBrush}">
+						<Expander.Header>
+							<TextBlock Text="颜色主题" FontSize="16" FontWeight="SemiBold" Foreground="#0078D4" Margin="0,10,0,10"/>
+						</Expander.Header>
+						<StackPanel Spacing="12" Margin="0,10,0,20" HorizontalAlignment="Left" MinWidth="520">
+							<TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                        Text="全部使用 Windows 内置的强调色。选中的颜色只应用到窗口顶部标题栏，下方页面区域仅叠加一层很淡的同色，不影响可读性。"/>
-                            <ComboBox x:Name="ThemeColorComboBox" HorizontalAlignment="Left" MinWidth="360" SelectionChanged="ThemeColorComboBox_SelectionChanged"/>
+							<ComboBox x:Name="ThemeColorComboBox" HorizontalAlignment="Left" MinWidth="360" SelectionChanged="ThemeColorComboBox_SelectionChanged"/>
 
-                            <Border x:Name="ThemePreviewBorder" Width="520" Height="52" CornerRadius="8" HorizontalAlignment="Left"
+							<Border x:Name="ThemePreviewBorder" Width="520" Height="52" CornerRadius="8" HorizontalAlignment="Left"
                                     Background="{ThemeResource ControlFillColorDefaultBrush}">
-                                <TextBlock x:Name="ThemePreviewText" Text="标题栏预览" FontSize="13"
+								<TextBlock x:Name="ThemePreviewText" Text="标题栏预览" FontSize="13"
                                            HorizontalAlignment="Center" VerticalAlignment="Center"
                                            Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
-                            </Border>
-                        </StackPanel>
-                    </Expander>
+							</Border>
+						</StackPanel>
+					</Expander>
 
-                    <Expander Tag="glass12" HorizontalAlignment="Stretch" IsExpanded="True" Background="{ThemeResource LiquidGlassBrush}">
-                        <Expander.Header>
-                            <TextBlock Text="启动器背景" FontSize="16" FontWeight="SemiBold" Foreground="#0078D4" Margin="0,10,0,10"/>
-                        </Expander.Header>
-                        <StackPanel Spacing="12" Margin="0,10,0,20" HorizontalAlignment="Left" MinWidth="520">
-                            <TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+					<Expander HorizontalAlignment="Stretch" IsExpanded="True" Background="{ThemeResource LiquidGlassBrush}">
+						<Expander.Header>
+							<TextBlock Text="启动器背景" FontSize="16" FontWeight="SemiBold" Foreground="#0078D4" Margin="0,10,0,10"/>
+						</Expander.Header>
+						<StackPanel Spacing="12" Margin="0,10,0,20" HorizontalAlignment="Left" MinWidth="520">
+							<TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                        Text="导入一张图片，启动器会自动按当前窗口比例居中裁剪并压缩，只保留显示需要的大小。图片铺在页面区域最底层，左侧边栏不受影响。"/>
 
-                            <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Left">
-                                <Button x:Name="ImportBackgroundButton" Content="导入背景图片" Height="34" Padding="16,0" CornerRadius="6" Click="ImportBackground_Click"/>
-                                <Button x:Name="ClearBackgroundButton" Content="清除背景" Height="34" Padding="16,0" CornerRadius="6" Click="ClearBackground_Click"/>
-                            </StackPanel>
+							<StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Left">
+								<Button x:Name="ImportBackgroundButton" Content="导入背景图片" Height="34" Padding="16,0" CornerRadius="6" Click="ImportBackground_Click"/>
+								<Button x:Name="ClearBackgroundButton" Content="清除背景" Height="34" Padding="16,0" CornerRadius="6" Click="ClearBackground_Click"/>
+							</StackPanel>
 
-                            <Border x:Name="BackgroundPreviewBorder" Width="520" Height="220" CornerRadius="8" HorizontalAlignment="Left"
+							<Border x:Name="BackgroundPreviewBorder" Width="520" Height="220" CornerRadius="8" HorizontalAlignment="Left"
                                     Background="{ThemeResource ControlFillColorDefaultBrush}" BorderThickness="1"
                                     BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}">
-                                <Grid>
-                                    <Image x:Name="BackgroundPreviewImage" Stretch="Uniform" Visibility="Collapsed"/>
-                                    <TextBlock x:Name="BackgroundPreviewHint" Text="尚未设置背景" FontSize="12"
+								<Grid>
+									<Image x:Name="BackgroundPreviewImage" Stretch="Uniform" Visibility="Collapsed"/>
+									<TextBlock x:Name="BackgroundPreviewHint" Text="尚未设置背景" FontSize="12"
                                                HorizontalAlignment="Center" VerticalAlignment="Center"
                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                                </Grid>
-                            </Border>
+								</Grid>
+							</Border>
 
-                            <TextBlock Text="背景不透明度" FontWeight="SemiBold" HorizontalAlignment="Left"/>
-                            <Slider x:Name="BackgroundOpacitySlider" Width="320" Minimum="0.1" Maximum="0.9" StepFrequency="0.05"
+							<TextBlock Text="背景不透明度" FontWeight="SemiBold" HorizontalAlignment="Left"/>
+							<Slider x:Name="BackgroundOpacitySlider" Width="320" Minimum="0.1" Maximum="0.9" StepFrequency="0.05"
                                     Value="0.45" HorizontalAlignment="Left" ValueChanged="BackgroundOpacitySlider_ValueChanged"/>
-                        </StackPanel>
-                    </Expander>
+						</StackPanel>
+					</Expander>
 
-                </StackPanel>
-            </ScrollViewer>
+				</StackPanel>
+			</ScrollViewer>
 
-            <!-- 面板 2.6：实验性 -->
-            <ScrollViewer x:Name="ExperimentalPanel" HorizontalContentAlignment="Left" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
-                <StackPanel Spacing="20" MaxWidth="1000" HorizontalAlignment="Left">
+			<!-- 面板 2.6：实验性 -->
+			<ScrollViewer x:Name="ExperimentalPanel" HorizontalContentAlignment="Left" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+				<StackPanel Spacing="20" MaxWidth="1000" HorizontalAlignment="Left">
 
-                    <Expander Tag="glass12" HorizontalAlignment="Stretch" IsExpanded="True" Background="{ThemeResource LiquidGlassBrush}">
-                        <Expander.Header>
-                            <TextBlock Text="正版验证" FontSize="16" FontWeight="SemiBold" Foreground="#0078D4" Margin="0,10,0,10"/>
-                        </Expander.Header>
-                        <StackPanel Spacing="12" Margin="0,10,0,20" HorizontalAlignment="Left" MinWidth="520">
-                            <TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+					<Expander HorizontalAlignment="Stretch" IsExpanded="True" Background="{ThemeResource LiquidGlassBrush}">
+						<Expander.Header>
+							<TextBlock Text="正版验证" FontSize="16" FontWeight="SemiBold" Foreground="#0078D4" Margin="0,10,0,10"/>
+						</Expander.Header>
+						<StackPanel Spacing="12" Margin="0,10,0,20" HorizontalAlignment="Left" MinWidth="520">
+							<TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                        Text="正版验证目前属于实验性功能：登录时会弹出一个独立的小窗口完成微软账户验证，令牌续期、领域服、皮肤显示都可能随 Mojang 改接口而失效。关闭后启动器只保留离线账户与第三方皮肤站，带正版账户启动时会强制按离线模式运行。"/>
-                            <ToggleSwitch x:Name="ExperimentalMsAuthToggle"
+							<ToggleSwitch x:Name="ExperimentalMsAuthToggle"
                                           Header="启用正版验证（实验性）"
                                           OnContent="已开启" OffContent="已关闭"
                                           Toggled="ExperimentalMsAuthToggle_Toggled"/>
-                            <InfoBar x:Name="ExperimentalMsAuthInfoBar" IsOpen="False" IsClosable="False"
+							<InfoBar x:Name="ExperimentalMsAuthInfoBar" IsOpen="False" IsClosable="False"
                                      Severity="Informational" Title="实验性功能"/>
-                        </StackPanel>
-                    </Expander>
+						</StackPanel>
+					</Expander>
 
-                    <Expander Tag="glass12" HorizontalAlignment="Stretch" IsExpanded="True" Background="{ThemeResource LiquidGlassBrush}">
-                        <Expander.Header>
-                            <TextBlock Text="关于这个分类" FontSize="16" FontWeight="SemiBold" Foreground="#0078D4" Margin="0,10,0,10"/>
-                        </Expander.Header>
-                        <TextBlock Margin="0,10,0,20" FontSize="12" TextWrapping="Wrap" MinWidth="520"
+					<Expander HorizontalAlignment="Stretch" IsExpanded="True" Background="{ThemeResource LiquidGlassBrush}">
+						<Expander.Header>
+							<TextBlock Text="关于这个分类" FontSize="16" FontWeight="SemiBold" Foreground="#0078D4" Margin="0,10,0,10"/>
+						</Expander.Header>
+						<TextBlock Margin="0,10,0,20" FontSize="12" TextWrapping="Wrap" MinWidth="520"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                    Text="这里的开关都是「还没完全打磨好、但已经能用」的功能。出问题时先把对应的开关关掉，再回来提 Issue。"/>
-                    </Expander>
+					</Expander>
 
-                </StackPanel>
-            </ScrollViewer>
+				</StackPanel>
+			</ScrollViewer>
 
-            <!-- 面板：离线皮肤（注册表 HKLM\SOFTWARE\WML\DisableOfflineSkin = 1 时整个分类隐藏） -->
-            <ScrollViewer x:Name="OfflineSkinPanel" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
-                <StackPanel Spacing="20" MaxWidth="1000">
-                    <Expander Tag="glass12" HorizontalAlignment="Stretch" IsExpanded="True" Background="{ThemeResource LiquidGlassBrush}">
-                        <Expander.Header>
-                            <TextBlock Text="离线皮肤" FontSize="16" FontWeight="SemiBold" Foreground="#0078D4" Margin="0,10,0,10"/>
-                        </Expander.Header>
-                        <StackPanel Spacing="16" Margin="0,10,0,20">
+			<!-- 面板：离线皮肤（注册表 HKLM\SOFTWARE\WML\DisableOfflineSkin = 1 时整个分类隐藏） -->
+			<ScrollViewer x:Name="OfflineSkinPanel" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+				<StackPanel Spacing="20" MaxWidth="1000">
+					<Expander HorizontalAlignment="Stretch" IsExpanded="True" Background="{ThemeResource LiquidGlassBrush}">
+						<Expander.Header>
+							<TextBlock Text="离线皮肤" FontSize="16" FontWeight="SemiBold" Foreground="#0078D4" Margin="0,10,0,10"/>
+						</Expander.Header>
+						<StackPanel Spacing="16" Margin="0,10,0,20">
 
-                            <TextBlock FontSize="12" TextWrapping="Wrap" LineHeight="20"
+							<TextBlock FontSize="12" TextWrapping="Wrap" LineHeight="20"
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                        Text="离线账户没有官方皮肤。这里挑一张 64×64 的皮肤图，启动器会在 resourcepacks 里生成一个只装皮肤贴图的资源包并自动启用，游戏里看到的就是这张脸。只对离线账户生效，正版和第三方皮肤站账户不受影响，也不会动你原来的资源包。"/>
 
-                            <Grid ColumnSpacing="20">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="*"/>
-                                </Grid.ColumnDefinitions>
+							<Grid ColumnSpacing="20">
+								<Grid.ColumnDefinitions>
+									<ColumnDefinition Width="Auto"/>
+									<ColumnDefinition Width="*"/>
+								</Grid.ColumnDefinitions>
 
-                                <Border Grid.Column="0" Width="128" Height="128" CornerRadius="8"
+								<Border Grid.Column="0" Width="128" Height="128" CornerRadius="8"
                                         Background="#18FFFFFF" BorderThickness="1"
                                         BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}">
-                                    <Grid>
-                                        <Image x:Name="OfflineSkinPreview" Stretch="Uniform"/>
-                                        <TextBlock x:Name="OfflineSkinPreviewHint" Text="还没选皮肤"
+									<Grid>
+										<Image x:Name="OfflineSkinPreview" Stretch="Uniform"/>
+										<TextBlock x:Name="OfflineSkinPreviewHint" Text="还没选皮肤"
                                                    FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center"
                                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                                    </Grid>
-                                </Border>
+									</Grid>
+								</Border>
 
-                                <StackPanel Grid.Column="1" Spacing="12" VerticalAlignment="Center">
-                                    <StackPanel Orientation="Horizontal" Spacing="10">
-                                        <Button x:Name="PickOfflineSkinButton" Content="选择皮肤图片"
+								<StackPanel Grid.Column="1" Spacing="12" VerticalAlignment="Center">
+									<StackPanel Orientation="Horizontal" Spacing="10">
+										<Button x:Name="PickOfflineSkinButton" Content="选择皮肤图片"
                                                 Height="32" Click="PickOfflineSkin_Click"/>
-                                        <Button x:Name="ClearOfflineSkinButton" Content="使用默认皮肤"
+										<Button x:Name="ClearOfflineSkinButton" Content="使用默认皮肤"
                                                 Height="32" Click="ClearOfflineSkin_Click"/>
-                                    </StackPanel>
+									</StackPanel>
 
-                                    <StackPanel Orientation="Horizontal" Spacing="10">
-                                        <TextBlock Text="手臂模型" VerticalAlignment="Center"/>
-                                        <ComboBox x:Name="OfflineSkinModelCombo" Width="200"
+									<StackPanel Orientation="Horizontal" Spacing="10">
+										<TextBlock Text="手臂模型" VerticalAlignment="Center"/>
+										<ComboBox x:Name="OfflineSkinModelCombo" Width="200"
                                                   SelectionChanged="OfflineSkinModel_SelectionChanged">
-                                            <ComboBoxItem Content="经典（Steve，4 像素手臂）"/>
-                                            <ComboBoxItem Content="纤细（Alex，3 像素手臂）"/>
-                                        </ComboBox>
-                                    </StackPanel>
+											<ComboBoxItem Content="经典（Steve，4 像素手臂）"/>
+											<ComboBoxItem Content="纤细（Alex，3 像素手臂）"/>
+										</ComboBox>
+									</StackPanel>
 
-                                    <TextBlock x:Name="OfflineSkinStatusText" FontSize="12" TextWrapping="Wrap"
+									<TextBlock x:Name="OfflineSkinStatusText" FontSize="12" TextWrapping="Wrap"
                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text=""/>
-                                </StackPanel>
-                            </Grid>
-                        </StackPanel>
-                    </Expander>
-                </StackPanel>
-            </ScrollViewer>
+								</StackPanel>
+							</Grid>
+						</StackPanel>
+					</Expander>
+				</StackPanel>
+			</ScrollViewer>
 
-            <!-- 面板 3：其他 -->
-            <ScrollViewer x:Name="OtherPanel" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
-                <StackPanel Spacing="20" MaxWidth="1000">
+			<!-- 面板 3：其他 -->
+			<ScrollViewer x:Name="OtherPanel" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+				<StackPanel Spacing="20" MaxWidth="1000">
 
-                    <!-- 下载 -->
-                    <Expander Tag="glass12" HorizontalAlignment="Stretch" IsExpanded="True" Background="{ThemeResource LiquidGlassBrush}">
-                        <Expander.Header>
-                            <TextBlock Text="下载" FontSize="16" FontWeight="SemiBold" Foreground="#0078D4" Margin="0,10,0,10"/>
-                        </Expander.Header>
-                        <Grid RowSpacing="12" ColumnSpacing="16" Margin="0,10,0,20">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="120" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                            </Grid.RowDefinitions>
+					<!-- 下载 -->
+					<Expander HorizontalAlignment="Stretch" IsExpanded="True" Background="{ThemeResource LiquidGlassBrush}">
+						<Expander.Header>
+							<TextBlock Text="下载" FontSize="16" FontWeight="SemiBold" Foreground="#0078D4" Margin="0,10,0,10"/>
+						</Expander.Header>
+						<Grid RowSpacing="12" ColumnSpacing="16" Margin="0,10,0,20">
+							<Grid.ColumnDefinitions>
+								<ColumnDefinition Width="120" />
+								<ColumnDefinition Width="*" />
+							</Grid.ColumnDefinitions>
+							<Grid.RowDefinitions>
+								<RowDefinition Height="Auto" />
+								<RowDefinition Height="Auto" />
+							</Grid.RowDefinitions>
 
-                            <TextBlock Grid.Row="0" Grid.Column="0" Text="文件下载源" VerticalAlignment="Center" />
-                            <ComboBox Grid.Row="0" Grid.Column="1" x:Name="FileSourceComboBox" HorizontalAlignment="Stretch" SelectionChanged="FileSourceComboBox_SelectionChanged">
-                                <ComboBoxItem Content="优先使用官方源，加载慢时换用镜像源" />
-                                <ComboBoxItem Content="优先使用镜像源，加载慢时换用官方源" />
-                                <ComboBoxItem Content="仅使用官方源" />
-                                <ComboBoxItem Content="仅使用镜像源" />
-                            </ComboBox>
+							<TextBlock Grid.Row="0" Grid.Column="0" Text="文件下载源" VerticalAlignment="Center" />
+							<ComboBox Grid.Row="0" Grid.Column="1" x:Name="FileSourceComboBox" HorizontalAlignment="Stretch" SelectionChanged="FileSourceComboBox_SelectionChanged">
+								<ComboBoxItem Content="优先使用官方源，加载慢时换用镜像源" />
+								<ComboBoxItem Content="优先使用镜像源，加载慢时换用官方源" />
+								<ComboBoxItem Content="仅使用官方源" />
+								<ComboBoxItem Content="仅使用镜像源" />
+							</ComboBox>
 
-                            <TextBlock Grid.Row="1" Grid.Column="0" Text="版本列表源" VerticalAlignment="Center" />
-                            <ComboBox Grid.Row="1" Grid.Column="1" x:Name="VersionListSourceComboBox" HorizontalAlignment="Stretch" SelectionChanged="VersionListSourceComboBox_SelectionChanged">
-                                <ComboBoxItem Content="优先使用官方源，加载慢时换用镜像源" />
-                                <ComboBoxItem Content="优先使用镜像源，加载慢时换用官方源" />
-                                <ComboBoxItem Content="仅使用官方源" />
-                                <ComboBoxItem Content="仅使用镜像源" />
-                            </ComboBox>
-                        </Grid>
-                    </Expander>
+							<TextBlock Grid.Row="1" Grid.Column="0" Text="版本列表源" VerticalAlignment="Center" />
+							<ComboBox Grid.Row="1" Grid.Column="1" x:Name="VersionListSourceComboBox" HorizontalAlignment="Stretch" SelectionChanged="VersionListSourceComboBox_SelectionChanged">
+								<ComboBoxItem Content="优先使用官方源，加载慢时换用镜像源" />
+								<ComboBoxItem Content="优先使用镜像源，加载慢时换用官方源" />
+								<ComboBoxItem Content="仅使用官方源" />
+								<ComboBoxItem Content="仅使用镜像源" />
+							</ComboBox>
+						</Grid>
+					</Expander>
 
-                    <!-- 社区资源 -->
-                    <Expander Tag="glass12" HorizontalAlignment="Stretch" IsExpanded="True" Background="{ThemeResource LiquidGlassBrush}">
-                        <Expander.Header>
-                            <TextBlock Text="社区资源" FontSize="16" FontWeight="SemiBold" Foreground="#0078D4" Margin="0,10,0,10"/>
-                        </Expander.Header>
-                        <Grid RowSpacing="12" ColumnSpacing="16" Margin="0,10,0,20">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="120" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                            </Grid.RowDefinitions>
+					<!-- 社区资源 -->
+					<Expander HorizontalAlignment="Stretch" IsExpanded="True" Background="{ThemeResource LiquidGlassBrush}">
+						<Expander.Header>
+							<TextBlock Text="社区资源" FontSize="16" FontWeight="SemiBold" Foreground="#0078D4" Margin="0,10,0,10"/>
+						</Expander.Header>
+						<Grid RowSpacing="12" ColumnSpacing="16" Margin="0,10,0,20">
+							<Grid.ColumnDefinitions>
+								<ColumnDefinition Width="120" />
+								<ColumnDefinition Width="*" />
+							</Grid.ColumnDefinitions>
+							<Grid.RowDefinitions>
+								<RowDefinition Height="Auto" />
+								<RowDefinition Height="Auto" />
+								<RowDefinition Height="Auto" />
+							</Grid.RowDefinitions>
 
-                            <TextBlock Grid.Row="0" Grid.Column="0" Text="来源" VerticalAlignment="Center" />
-                            <ComboBox Grid.Row="0" Grid.Column="1" x:Name="CommunitySourceComboBox" HorizontalAlignment="Stretch" SelectionChanged="CommunitySourceComboBox_SelectionChanged">
-                                <ComboBoxItem Content="尽量使用官方源" />
-                                <ComboBoxItem Content="尽量使用镜像源" />
-                            </ComboBox>
+							<TextBlock Grid.Row="0" Grid.Column="0" Text="来源" VerticalAlignment="Center" />
+							<ComboBox Grid.Row="0" Grid.Column="1" x:Name="CommunitySourceComboBox" HorizontalAlignment="Stretch" SelectionChanged="CommunitySourceComboBox_SelectionChanged">
+								<ComboBoxItem Content="尽量使用官方源" />
+								<ComboBoxItem Content="尽量使用镜像源" />
+							</ComboBox>
 
-                            <TextBlock Grid.Row="1" Grid.Column="0" Text="文件名格式" VerticalAlignment="Center" />
-                            <ComboBox Grid.Row="1" Grid.Column="1" x:Name="FileNameFormatComboBox" HorizontalAlignment="Stretch" SelectionChanged="FileNameFormatComboBox_SelectionChanged">
-                                <ComboBoxItem Content="[译名] 文件名 (例: [机械动力] create-1.21.1-6.0.4)" />
-                                <ComboBoxItem Content="仅保留原始文件名 (例: create-1.21.1-6.0.4)" />
-                            </ComboBox>
+							<TextBlock Grid.Row="1" Grid.Column="0" Text="文件名格式" VerticalAlignment="Center" />
+							<ComboBox Grid.Row="1" Grid.Column="1" x:Name="FileNameFormatComboBox" HorizontalAlignment="Stretch" SelectionChanged="FileNameFormatComboBox_SelectionChanged">
+								<ComboBoxItem Content="[译名] 文件名 (例: [机械动力] create-1.21.1-6.0.4)" />
+								<ComboBoxItem Content="仅保留原始文件名 (例: create-1.21.1-6.0.4)" />
+							</ComboBox>
 
-                            <TextBlock Grid.Row="2" Grid.Column="0" Text="Mod 管理样式" VerticalAlignment="Center" />
-                            <ComboBox Grid.Row="2" Grid.Column="1" x:Name="ModManageStyleComboBox" HorizontalAlignment="Stretch" SelectionChanged="ModManageStyleComboBox_SelectionChanged">
-                                <ComboBoxItem Content="标题显示译名，详情显示文件名" />
-                                <ComboBoxItem Content="标题和详情均显示文件名" />
-                            </ComboBox>
-                        </Grid>
-                    </Expander>
+							<TextBlock Grid.Row="2" Grid.Column="0" Text="Mod 管理样式" VerticalAlignment="Center" />
+							<ComboBox Grid.Row="2" Grid.Column="1" x:Name="ModManageStyleComboBox" HorizontalAlignment="Stretch" SelectionChanged="ModManageStyleComboBox_SelectionChanged">
+								<ComboBoxItem Content="标题显示译名，详情显示文件名" />
+								<ComboBoxItem Content="标题和详情均显示文件名" />
+							</ComboBox>
+						</Grid>
+					</Expander>
 
-                    <!-- 辅助功能 -->
-                    <Expander Tag="glass12" HorizontalAlignment="Stretch" IsExpanded="True" Background="{ThemeResource LiquidGlassBrush}">
-                        <Expander.Header>
-                            <TextBlock Text="辅助功能" FontSize="16" FontWeight="SemiBold" Foreground="#0078D4" Margin="0,10,0,10"/>
-                        </Expander.Header>
-                        <StackPanel Margin="0,10,0,20">
-                            <Grid RowSpacing="12" ColumnSpacing="16">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="120" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="Auto" />
-                                </Grid.RowDefinitions>
+					<!-- 辅助功能 -->
+					<Expander HorizontalAlignment="Stretch" IsExpanded="True" Background="{ThemeResource LiquidGlassBrush}">
+						<Expander.Header>
+							<TextBlock Text="辅助功能" FontSize="16" FontWeight="SemiBold" Foreground="#0078D4" Margin="0,10,0,10"/>
+						</Expander.Header>
+						<StackPanel Margin="0,10,0,20">
+							<Grid RowSpacing="12" ColumnSpacing="16">
+								<Grid.ColumnDefinitions>
+									<ColumnDefinition Width="120" />
+									<ColumnDefinition Width="*" />
+								</Grid.ColumnDefinitions>
+								<Grid.RowDefinitions>
+									<RowDefinition Height="Auto" />
+									<RowDefinition Height="Auto" />
+								</Grid.RowDefinitions>
 
-                                <TextBlock Grid.Row="0" Grid.Column="0" Text="游戏更新提示" VerticalAlignment="Center" />
-                                <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" Spacing="20">
-                                    <CheckBox x:Name="ShowReleaseUpdateCheckBox" Content="正式版更新提示" Checked="ShowReleaseUpdateCheckBox_Changed" Unchecked="ShowReleaseUpdateCheckBox_Changed"/>
-                                    <CheckBox x:Name="ShowSnapshotUpdateCheckBox" Content="测试版更新提示" Checked="ShowSnapshotUpdateCheckBox_Changed" Unchecked="ShowSnapshotUpdateCheckBox_Changed"/>
-                                </StackPanel>
+								<TextBlock Grid.Row="0" Grid.Column="0" Text="游戏更新提示" VerticalAlignment="Center" />
+								<StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" Spacing="20">
+									<CheckBox x:Name="ShowReleaseUpdateCheckBox" Content="正式版更新提示" Checked="ShowReleaseUpdateCheckBox_Changed" Unchecked="ShowReleaseUpdateCheckBox_Changed"/>
+									<CheckBox x:Name="ShowSnapshotUpdateCheckBox" Content="测试版更新提示" Checked="ShowSnapshotUpdateCheckBox_Changed" Unchecked="ShowSnapshotUpdateCheckBox_Changed"/>
+								</StackPanel>
 
-                                <TextBlock Grid.Row="1" Grid.Column="0" Text="游戏语言" VerticalAlignment="Center" />
-                                <CheckBox Grid.Row="1" Grid.Column="1" x:Name="AutoSetChineseCheckBox" Content="自动设置为中文" Checked="AutoSetChineseCheckBox_Changed" Unchecked="AutoSetChineseCheckBox_Changed"/>
-                            </Grid>
-                        </StackPanel>
-                    </Expander>
+								<TextBlock Grid.Row="1" Grid.Column="0" Text="游戏语言" VerticalAlignment="Center" />
+								<CheckBox Grid.Row="1" Grid.Column="1" x:Name="AutoSetChineseCheckBox" Content="自动设置为中文" Checked="AutoSetChineseCheckBox_Changed" Unchecked="AutoSetChineseCheckBox_Changed"/>
+							</Grid>
+						</StackPanel>
+					</Expander>
 
-                    <!-- 启动器设置 (去掉了重复的更新) -->
-                    <Expander Tag="glass12" HorizontalAlignment="Stretch" IsExpanded="True" Background="{ThemeResource LiquidGlassBrush}">
-                        <Expander.Header>
-                            <TextBlock Text="启动器" FontSize="16" FontWeight="SemiBold" Foreground="#0078D4" Margin="0,10,0,10"/>
-                        </Expander.Header>
-                        <StackPanel Margin="0,10,0,20">
-                            <Grid RowSpacing="12" ColumnSpacing="16">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="120" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="Auto" />
-                                </Grid.RowDefinitions>
+					<!-- 启动器设置 (去掉了重复的更新) -->
+					<Expander HorizontalAlignment="Stretch" IsExpanded="True" Background="{ThemeResource LiquidGlassBrush}">
+						<Expander.Header>
+							<TextBlock Text="启动器" FontSize="16" FontWeight="SemiBold" Foreground="#0078D4" Margin="0,10,0,10"/>
+						</Expander.Header>
+						<StackPanel Margin="0,10,0,20">
+							<Grid RowSpacing="12" ColumnSpacing="16">
+								<Grid.ColumnDefinitions>
+									<ColumnDefinition Width="120" />
+									<ColumnDefinition Width="*" />
+								</Grid.ColumnDefinitions>
+								<Grid.RowDefinitions>
+									<RowDefinition Height="Auto" />
+									<RowDefinition Height="Auto" />
+									<RowDefinition Height="Auto" />
+								</Grid.RowDefinitions>
 
-                                <TextBlock Grid.Row="0" Grid.Column="0" Text="启动器公告" VerticalAlignment="Center" />
-                                <ComboBox Grid.Row="0" Grid.Column="1" x:Name="LauncherAnnouncementComboBox" HorizontalAlignment="Stretch" SelectionChanged="LauncherAnnouncementComboBox_SelectionChanged">
-                                    <ComboBoxItem Content="关闭所有公告" />
-                                    <ComboBoxItem Content="开启所有公告" />
-                                </ComboBox>
+								<TextBlock Grid.Row="0" Grid.Column="0" Text="启动器公告" VerticalAlignment="Center" />
+								<ComboBox Grid.Row="0" Grid.Column="1" x:Name="LauncherAnnouncementComboBox" HorizontalAlignment="Stretch" SelectionChanged="LauncherAnnouncementComboBox_SelectionChanged">
+									<ComboBoxItem Content="关闭所有公告" />
+									<ComboBoxItem Content="开启所有公告" />
+								</ComboBox>
 
-                                <TextBlock Grid.Row="1" Grid.Column="0" Text="缓存文件夹" VerticalAlignment="Center" />
-                                <TextBox Grid.Row="1" Grid.Column="1" x:Name="CacheFolderTextBox" PlaceholderText="默认" TextChanged="CacheFolderTextBox_TextChanged"/>
+								<TextBlock Grid.Row="1" Grid.Column="0" Text="缓存文件夹" VerticalAlignment="Center" />
+								<TextBox Grid.Row="1" Grid.Column="1" x:Name="CacheFolderTextBox" PlaceholderText="默认" TextChanged="CacheFolderTextBox_TextChanged"/>
 
-                                <CheckBox Grid.Row="2" Grid.Column="1" x:Name="AllowAnonDataCheckBox" Content="匿名数据收集" Checked="AllowAnonDataCheckBox_Changed" Unchecked="AllowAnonDataCheckBox_Changed" Margin="0,10,0,10"/>
-                            </Grid>
+								<CheckBox Grid.Row="2" Grid.Column="1" x:Name="AllowAnonDataCheckBox" Content="匿名数据收集" Checked="AllowAnonDataCheckBox_Changed" Unchecked="AllowAnonDataCheckBox_Changed" Margin="0,10,0,10"/>
+							</Grid>
 
-                            <StackPanel Orientation="Horizontal" Spacing="10" Margin="136,15,0,0">
-                                <Button Content="导出设置" Width="120" Height="32" CornerRadius="4" Click="ExportSettings_Click"/>
-                                <Button Content="导入设置" Width="120" Height="32" CornerRadius="4" Click="ImportSettings_Click"/>
-                            </StackPanel>
-                        </StackPanel>
-                    </Expander>
+							<StackPanel Orientation="Horizontal" Spacing="10" Margin="136,15,0,0">
+								<Button Content="导出设置" Width="120" Height="32" CornerRadius="4" Click="ExportSettings_Click"/>
+								<Button Content="导入设置" Width="120" Height="32" CornerRadius="4" Click="ImportSettings_Click"/>
+							</StackPanel>
+						</StackPanel>
+					</Expander>
 
-                </StackPanel>
-            </ScrollViewer>
+				</StackPanel>
+			</ScrollViewer>
 
-            <!-- 面板：实例信息（版本详情里挪过来的那张卡） -->
-            <ScrollViewer x:Name="InstancePanel" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
-                <StackPanel Spacing="16" MaxWidth="1000">
-                    <StackPanel Spacing="4">
-                        <TextBlock Text="实例信息" FontSize="16" FontWeight="SemiBold" Foreground="#0078D4" Margin="0,10,0,0" />
-                        <TextBlock x:Name="InstanceHintText" Text="当前没有选中的实例。" FontSize="12" Foreground="Gray" TextWrapping="Wrap" />
-                    </StackPanel>
+			<!-- 面板：实例信息（版本详情里挪过来的那张卡） -->
+			<ScrollViewer x:Name="InstancePanel" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+				<StackPanel Spacing="16" MaxWidth="1000">
+					<StackPanel Spacing="4">
+						<TextBlock Text="实例信息" FontSize="16" FontWeight="SemiBold" Foreground="#0078D4" Margin="0,10,0,0" />
+						<TextBlock x:Name="InstanceHintText" Text="当前没有选中的实例。" FontSize="12" Foreground="Gray" TextWrapping="Wrap" />
+					</StackPanel>
 
-                    <Border Background="{ThemeResource LiquidGlassBrush}" CornerRadius="8" BorderThickness="1"
+					<Border Background="{ThemeResource LiquidGlassBrush}" CornerRadius="8" BorderThickness="1"
                             BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" Padding="18">
-                        <Grid ColumnSpacing="30" RowSpacing="10">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                            </Grid.RowDefinitions>
+						<Grid ColumnSpacing="30" RowSpacing="10">
+							<Grid.ColumnDefinitions>
+								<ColumnDefinition Width="Auto" />
+								<ColumnDefinition Width="*" />
+								<ColumnDefinition Width="Auto" />
+								<ColumnDefinition Width="*" />
+							</Grid.ColumnDefinitions>
+							<Grid.RowDefinitions>
+								<RowDefinition Height="Auto" />
+								<RowDefinition Height="Auto" />
+								<RowDefinition Height="Auto" />
+								<RowDefinition Height="Auto" />
+								<RowDefinition Height="Auto" />
+							</Grid.RowDefinitions>
 
-                            <TextBlock Grid.Row="0" Grid.Column="0" Text="版本 ID" Foreground="Gray" FontSize="12" VerticalAlignment="Center" />
-                            <TextBlock x:Name="InstIdText" Grid.Row="0" Grid.Column="1" Text="-" FontWeight="SemiBold"
+							<TextBlock Grid.Row="0" Grid.Column="0" Text="版本 ID" Foreground="Gray" FontSize="12" VerticalAlignment="Center" />
+							<TextBlock x:Name="InstIdText" Grid.Row="0" Grid.Column="1" Text="-" FontWeight="SemiBold"
                                        VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
 
-                            <TextBlock Grid.Row="0" Grid.Column="2" Text="游戏版本" Foreground="Gray" FontSize="12" VerticalAlignment="Center" />
-                            <TextBlock x:Name="InstGameVersionText" Grid.Row="0" Grid.Column="3" Text="-" FontWeight="SemiBold" VerticalAlignment="Center" />
+							<TextBlock Grid.Row="0" Grid.Column="2" Text="游戏版本" Foreground="Gray" FontSize="12" VerticalAlignment="Center" />
+							<TextBlock x:Name="InstGameVersionText" Grid.Row="0" Grid.Column="3" Text="-" FontWeight="SemiBold" VerticalAlignment="Center" />
 
-                            <TextBlock Grid.Row="1" Grid.Column="0" Text="加载器" Foreground="Gray" FontSize="12" VerticalAlignment="Center" />
-                            <TextBlock x:Name="InstLoaderText" Grid.Row="1" Grid.Column="1" Text="-" FontWeight="SemiBold"
+							<TextBlock Grid.Row="1" Grid.Column="0" Text="加载器" Foreground="Gray" FontSize="12" VerticalAlignment="Center" />
+							<TextBlock x:Name="InstLoaderText" Grid.Row="1" Grid.Column="1" Text="-" FontWeight="SemiBold"
                                        VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
 
-                            <TextBlock Grid.Row="1" Grid.Column="2" Text="所需 Java" Foreground="Gray" FontSize="12" VerticalAlignment="Center" />
-                            <TextBlock x:Name="InstJavaText" Grid.Row="1" Grid.Column="3" Text="-" FontWeight="SemiBold" VerticalAlignment="Center" />
+							<TextBlock Grid.Row="1" Grid.Column="2" Text="所需 Java" Foreground="Gray" FontSize="12" VerticalAlignment="Center" />
+							<TextBlock x:Name="InstJavaText" Grid.Row="1" Grid.Column="3" Text="-" FontWeight="SemiBold" VerticalAlignment="Center" />
 
-                            <TextBlock Grid.Row="2" Grid.Column="0" Text="模组" Foreground="Gray" FontSize="12" VerticalAlignment="Center" />
-                            <TextBlock x:Name="InstModsText" Grid.Row="2" Grid.Column="1" Text="0" FontWeight="SemiBold" VerticalAlignment="Center" />
+							<TextBlock Grid.Row="2" Grid.Column="0" Text="模组" Foreground="Gray" FontSize="12" VerticalAlignment="Center" />
+							<TextBlock x:Name="InstModsText" Grid.Row="2" Grid.Column="1" Text="0" FontWeight="SemiBold" VerticalAlignment="Center" />
 
-                            <TextBlock Grid.Row="2" Grid.Column="2" Text="存档" Foreground="Gray" FontSize="12" VerticalAlignment="Center" />
-                            <TextBlock x:Name="InstSavesText" Grid.Row="2" Grid.Column="3" Text="0" FontWeight="SemiBold" VerticalAlignment="Center" />
+							<TextBlock Grid.Row="2" Grid.Column="2" Text="存档" Foreground="Gray" FontSize="12" VerticalAlignment="Center" />
+							<TextBlock x:Name="InstSavesText" Grid.Row="2" Grid.Column="3" Text="0" FontWeight="SemiBold" VerticalAlignment="Center" />
 
-                            <TextBlock Grid.Row="3" Grid.Column="0" Text="资源包" Foreground="Gray" FontSize="12" VerticalAlignment="Center" />
-                            <TextBlock x:Name="InstPacksText" Grid.Row="3" Grid.Column="1" Text="0" FontWeight="SemiBold" VerticalAlignment="Center" />
+							<TextBlock Grid.Row="3" Grid.Column="0" Text="资源包" Foreground="Gray" FontSize="12" VerticalAlignment="Center" />
+							<TextBlock x:Name="InstPacksText" Grid.Row="3" Grid.Column="1" Text="0" FontWeight="SemiBold" VerticalAlignment="Center" />
 
-                            <TextBlock Grid.Row="3" Grid.Column="2" Text="光影" Foreground="Gray" FontSize="12" VerticalAlignment="Center" />
-                            <TextBlock x:Name="InstShadersText" Grid.Row="3" Grid.Column="3" Text="0" FontWeight="SemiBold" VerticalAlignment="Center" />
+							<TextBlock Grid.Row="3" Grid.Column="2" Text="光影" Foreground="Gray" FontSize="12" VerticalAlignment="Center" />
+							<TextBlock x:Name="InstShadersText" Grid.Row="3" Grid.Column="3" Text="0" FontWeight="SemiBold" VerticalAlignment="Center" />
 
-                            <TextBlock Grid.Row="4" Grid.Column="0" Text="路径" Foreground="Gray" FontSize="12" VerticalAlignment="Top" Margin="0,2,0,0" />
-                            <TextBlock x:Name="InstPathText" Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="3" Text="-"
+							<TextBlock Grid.Row="4" Grid.Column="0" Text="路径" Foreground="Gray" FontSize="12" VerticalAlignment="Top" Margin="0,2,0,0" />
+							<TextBlock x:Name="InstPathText" Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="3" Text="-"
                                        FontSize="12" FontFamily="Consolas" TextWrapping="Wrap" IsTextSelectionEnabled="True"
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
-                        </Grid>
-                    </Border>
+						</Grid>
+					</Border>
 
-                    <!-- 快捷打开：一堆能直接跳文件夹的按钮 -->
-                    <TextBlock Text="快捷打开" FontSize="14" FontWeight="SemiBold" Foreground="#0078D4" Margin="0,6,0,0" />
+					<!-- 快捷打开：一堆能直接跳文件夹的按钮 -->
+					<TextBlock Text="快捷打开" FontSize="14" FontWeight="SemiBold" Foreground="#0078D4" Margin="0,6,0,0" />
 
-                    <Grid ColumnSpacing="10" RowSpacing="10">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
+					<Grid ColumnSpacing="10" RowSpacing="10">
+						<Grid.ColumnDefinitions>
+							<ColumnDefinition Width="*" />
+							<ColumnDefinition Width="*" />
+							<ColumnDefinition Width="*" />
+						</Grid.ColumnDefinitions>
+						<Grid.RowDefinitions>
+							<RowDefinition Height="Auto" />
+							<RowDefinition Height="Auto" />
+							<RowDefinition Height="Auto" />
+						</Grid.RowDefinitions>
 
-                        <Button Grid.Row="0" Grid.Column="0" Content=".minecraft 根目录" Tag="minecraft"
+						<Button Grid.Row="0" Grid.Column="0" Content=".minecraft 根目录" Tag="minecraft"
                                 Height="36" CornerRadius="6" HorizontalAlignment="Stretch" Click="OpenKnownFolder_Click" />
-                        <Button Grid.Row="0" Grid.Column="1" Content="versions" Tag="versions"
+						<Button Grid.Row="0" Grid.Column="1" Content="versions" Tag="versions"
                                 Height="36" CornerRadius="6" HorizontalAlignment="Stretch" Click="OpenKnownFolder_Click" />
-                        <Button Grid.Row="0" Grid.Column="2" Content="当前实例目录" Tag="instance"
-                                Height="36" CornerRadius="6" HorizontalAlignment="Stretch" Click="OpenKnownFolder_Click" />
-
-                        <Button Grid.Row="1" Grid.Column="0" Content="mods" Tag="mods"
-                                Height="36" CornerRadius="6" HorizontalAlignment="Stretch" Click="OpenKnownFolder_Click" />
-                        <Button Grid.Row="1" Grid.Column="1" Content="saves（存档）" Tag="saves"
-                                Height="36" CornerRadius="6" HorizontalAlignment="Stretch" Click="OpenKnownFolder_Click" />
-                        <Button Grid.Row="1" Grid.Column="2" Content="resourcepacks" Tag="resourcepacks"
+						<Button Grid.Row="0" Grid.Column="2" Content="当前实例目录" Tag="instance"
                                 Height="36" CornerRadius="6" HorizontalAlignment="Stretch" Click="OpenKnownFolder_Click" />
 
-                        <Button Grid.Row="2" Grid.Column="0" Content="logs（日志）" Tag="logs"
+						<Button Grid.Row="1" Grid.Column="0" Content="mods" Tag="mods"
                                 Height="36" CornerRadius="6" HorizontalAlignment="Stretch" Click="OpenKnownFolder_Click" />
-                        <Button Grid.Row="2" Grid.Column="1" Content="游戏 config" Tag="config"
+						<Button Grid.Row="1" Grid.Column="1" Content="saves（存档）" Tag="saves"
                                 Height="36" CornerRadius="6" HorizontalAlignment="Stretch" Click="OpenKnownFolder_Click" />
-                        <Button Grid.Row="2" Grid.Column="2" Content="WML 配置目录" Tag="wmlconfig"
+						<Button Grid.Row="1" Grid.Column="2" Content="resourcepacks" Tag="resourcepacks"
                                 Height="36" CornerRadius="6" HorizontalAlignment="Stretch" Click="OpenKnownFolder_Click" />
-                    </Grid>
 
-                    <TextBlock Text="想换加载器？去左侧边栏的「实例管理」。"
+						<Button Grid.Row="2" Grid.Column="0" Content="logs（日志）" Tag="logs"
+                                Height="36" CornerRadius="6" HorizontalAlignment="Stretch" Click="OpenKnownFolder_Click" />
+						<Button Grid.Row="2" Grid.Column="1" Content="游戏 config" Tag="config"
+                                Height="36" CornerRadius="6" HorizontalAlignment="Stretch" Click="OpenKnownFolder_Click" />
+						<Button Grid.Row="2" Grid.Column="2" Content="WML 配置目录" Tag="wmlconfig"
+                                Height="36" CornerRadius="6" HorizontalAlignment="Stretch" Click="OpenKnownFolder_Click" />
+					</Grid>
+
+					<TextBlock Text="想换加载器？去左侧边栏的「实例管理」。"
                                FontSize="12" Foreground="Gray" Margin="0,6,0,0" />
-                </StackPanel>
-            </ScrollViewer>
-        </Grid>
-    </Grid>
+				</StackPanel>
+			</ScrollViewer>
+		</Grid>
+	</Grid>
 </Page>
