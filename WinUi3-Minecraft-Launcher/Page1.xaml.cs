@@ -49,6 +49,14 @@ namespace WinUi3_Minecraft_Launcher
             ApplyWorkbenchLayout();
             UpdateCurrentVersion();
 
+            if (!_runningHooked)
+            {
+                _runningHooked = true;
+                RunningInstanceService.Instance.Changed += () =>
+                    DispatcherQueue.TryEnqueue(RefreshLaunchButton);
+            }
+            RefreshLaunchButton();
+
             if (_loadedOnce) return;
             _loadedOnce = true;
             await LoadNewsAsync(false);
@@ -517,11 +525,14 @@ namespace WinUi3_Minecraft_Launcher
                 {
                     var r = await ShowBedrockDialogAsync(
                         "没找到基岩版",
-                        "这台电脑上没有安装 Minecraft 基岩版（Windows 版）。\n\n" +
-                        "基岩版是微软商店里的独立应用，WML 只能把它拉起来，没法替你安装。\n" +
-                        "装好之后回到这里点一下就能启动。",
-                        primary: "打开微软商店");
-                    if (r == ContentDialogResult.Primary) BedrockService.OpenStore();
+                        "这台电脑上没有安装 Minecraft 基岩版（Windows 版）。\n\n"
+                        + "你可以从微软商店安装；如果已经有合法的 .msixbundle / .appx 安装包，也可以直接选择本地包旁加载。",
+                        primary: "选择本地安装包",
+                        secondary: "打开微软商店");
+                    if (r == ContentDialogResult.Primary)
+                        await InstallBedrockFromLocalPackageAsync();
+                    else if (r == ContentDialogResult.Secondary)
+                        BedrockService.OpenStore();
                     return;
                 }
 
@@ -583,7 +594,7 @@ namespace WinUi3_Minecraft_Launcher
         }
 
         private async Task<ContentDialogResult> ShowBedrockDialogAsync(
-            string title, string message, string primary = "", string close = "知道了")
+            string title, string message, string primary = "", string close = "知道了", string secondary = "")
         {
             var dialog = new ContentDialog
             {
@@ -597,10 +608,62 @@ namespace WinUi3_Minecraft_Launcher
             };
 
             if (!string.IsNullOrEmpty(primary)) dialog.PrimaryButtonText = primary;
+            if (!string.IsNullOrEmpty(secondary)) dialog.SecondaryButtonText = secondary;
             dialog.CloseButtonText = close;
 
             try { return await dialog.ShowAsync(); }
             catch { return ContentDialogResult.None; }
+        }
+
+        /// <summary>选择本地 MSIX 包并调用 Add-AppxPackage 旁加载安装基岩版。</summary>
+        private async Task InstallBedrockFromLocalPackageAsync()
+        {
+            try
+            {
+                var picker = new Windows.Storage.Pickers.FileOpenPicker
+                {
+                    ViewMode = Windows.Storage.Pickers.PickerViewMode.List,
+                    SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.Downloads
+                };
+                picker.FileTypeFilter.Add(".msixbundle");
+                picker.FileTypeFilter.Add(".appxbundle");
+                picker.FileTypeFilter.Add(".msix");
+                picker.FileTypeFilter.Add(".appx");
+
+                if (App.MainWindow is Window mw)
+                {
+                    var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(mw);
+                    WinRT.Interop.InitializeWithWindow.Initialize(picker, hwnd);
+                }
+
+                var file = await picker.PickSingleFileAsync();
+                if (file == null) return;
+
+                NewsStatusText.Text = $"正在安装 {file.Name} …";
+
+                var progress = new Progress<string>(line =>
+                {
+                    if (!string.IsNullOrWhiteSpace(line))
+                        NewsStatusText.Text = line.Length > 120 ? line[^120..] : line;
+                });
+
+                var (ok, message) = await BedrockSideloadService.InstallAsync(file.Path, progress);
+
+                await ShowBedrockDialogAsync(
+                    ok ? "安装完成" : "安装失败",
+                    message,
+                    primary: ok ? "重新检测启动" : "知道了");
+
+                if (ok)
+                {
+                    // 直接再走一遍启动流程，让用户选版本/拉起
+                    await LaunchBedrockFlowAsync(null);
+                }
+            }
+            catch (Exception ex)
+            {
+                await ShowBedrockDialogAsync("安装出错", ex.Message);
+            }
         }
 
         // ---------------- 工作台布局 ----------------
@@ -698,11 +761,78 @@ namespace WinUi3_Minecraft_Launcher
             WorkbenchLaunchButton.Content = _bedrockEdition ? "启动基岩版" : "启动游戏";
         }
 
+        private bool _runningHooked;
+
+        /// <summary>按正在运行的实例数刷新启动按钮：0=启动游戏，1=实例名，多=N 个实例。</summary>
+        private void RefreshLaunchButton()
+        {
+            try
+            {
+                if (_bedrockEdition || WorkbenchLaunchButton == null) return;
+
+                var svc = RunningInstanceService.Instance;
+                if (svc.Count == 0)
+                {
+                    WorkbenchLaunchButton.Content = "启动游戏";
+                }
+                else if (svc.Count == 1)
+                {
+                    var t = svc.Single?.Title ?? "Minecraft";
+                    WorkbenchLaunchButton.Content = $"正在运行 · {t}";
+                }
+                else
+                {
+                    WorkbenchLaunchButton.Content = $"正在运行 · {svc.Count} 个实例";
+                }
+            }
+            catch { }
+        }
+
+        /// <summary>多个实例时弹下拉，选一个把窗口提到最前。</summary>
+        private void ShowRunningInstancesMenu()
+        {
+            try
+            {
+                var menu = new MenuFlyout();
+                foreach (var inst in RunningInstanceService.Instance.Items)
+                {
+                    var item = new MenuFlyoutItem
+                    {
+                        Text = $"{inst.Title}（PID {inst.Pid}）"
+                    };
+                    var target = inst;
+                    item.Click += (_, _) =>
+                    {
+                        if (!target.FocusWindow())
+                            NewsStatusText.Text = "没能把该窗口提到前台，它可能还在加载或已经退出。";
+                    };
+                    menu.Items.Add(item);
+                }
+
+                menu.ShowAt(WorkbenchLaunchButton,
+                    new Windows.Foundation.Point(0, WorkbenchLaunchButton.ActualHeight + 4));
+            }
+            catch { }
+        }
+
         private async void WorkbenchLaunch_Click(object sender, RoutedEventArgs e)
         {
             if (_bedrockEdition)
             {
                 await LaunchBedrockFlowAsync(sender as Button);
+                return;
+            }
+
+            // 已有运行实例时，这个按钮变成“实例切换器”，而不是再开一个
+            var running = RunningInstanceService.Instance;
+            if (running.Count == 1)
+            {
+                running.Single?.FocusWindow();
+                return;
+            }
+            if (running.Count > 1)
+            {
+                ShowRunningInstancesMenu();
                 return;
             }
 

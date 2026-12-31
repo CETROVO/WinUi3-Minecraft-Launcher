@@ -54,27 +54,6 @@ namespace WinUi3_Minecraft_Launcher
         {
             MoreContentScroll.Visibility = Visibility.Collapsed;
             TreasurePanel.Visibility = Visibility.Visible;
-
-            RefreshFlags();
-        }
-
-        private void RefreshFlags()
-        {
-            FlagStatusText.Text = $"HKLM\\{FeatureFlags.RegistryPath}\n\n{FeatureFlags.Snapshot()}";
-        }
-
-        private void ReloadFlags_Click(object sender, RoutedEventArgs e) => RefreshFlags();
-
-        private void OpenRegistry_Click(object sender, RoutedEventArgs e)
-        {
-            try
-            {
-                Process.Start(new ProcessStartInfo { FileName = "regedit.exe", UseShellExecute = true });
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"打开注册表失败: {ex.Message}");
-            }
         }
 
         private void OpenWmlDir_Click(object sender, RoutedEventArgs e)

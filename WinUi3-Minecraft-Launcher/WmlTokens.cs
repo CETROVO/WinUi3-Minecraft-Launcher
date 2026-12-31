@@ -45,11 +45,11 @@ namespace WinUi3_Minecraft_Launcher
 
         <ResourceDictionary x:Key='Light'>
             <SolidColorBrush x:Key='MtCanvasBrush' Color='#F5F6F8' />
-            <SolidColorBrush x:Key='MtSurfaceBrush' Color='#FFFFFF' />
-            <SolidColorBrush x:Key='MtSurfaceHoverBrush' Color='#F0F1F4' />
-            <SolidColorBrush x:Key='MtSurfaceAltBrush' Color='#EAECF1' />
-            <SolidColorBrush x:Key='MtBorderBrush' Color='#E3E5EA' />
-            <SolidColorBrush x:Key='MtBorderStrongBrush' Color='#C7CAD3' />
+            <SolidColorBrush x:Key='MtSurfaceBrush' Color='#CCFFFFFF' />
+            <SolidColorBrush x:Key='MtSurfaceHoverBrush' Color='#D9FFFFFF' />
+            <SolidColorBrush x:Key='MtSurfaceAltBrush' Color='#99E4E7ED' />
+            <SolidColorBrush x:Key='MtBorderBrush' Color='#26000000' />
+            <SolidColorBrush x:Key='MtBorderStrongBrush' Color='#40000000' />
             <SolidColorBrush x:Key='MtTextPrimaryBrush' Color='#14161A' />
             <SolidColorBrush x:Key='MtTextSecondaryBrush' Color='#6C6F79' />
             <SolidColorBrush x:Key='MtTextTertiaryBrush' Color='#8E919B' />
@@ -61,17 +61,17 @@ namespace WinUi3_Minecraft_Launcher
             <SolidColorBrush x:Key='MtPurpleTextBrush' Color='#6B2FBF' />
             <SolidColorBrush x:Key='MtDangerBrush' Color='#D32F2F' />
             <SolidColorBrush x:Key='MtWarnBrush' Color='#B26A00' />
-            <SolidColorBrush x:Key='MtChipBrush' Color='#EBEDF2' />
+            <SolidColorBrush x:Key='MtChipBrush' Color='#B3EBEDF2' />
             <SolidColorBrush x:Key='MtNavActiveBrush' Color='#1A00A64B' />
         </ResourceDictionary>
 
         <ResourceDictionary x:Key='Dark'>
             <SolidColorBrush x:Key='MtCanvasBrush' Color='#16181C' />
-            <SolidColorBrush x:Key='MtSurfaceBrush' Color='#212227' />
-            <SolidColorBrush x:Key='MtSurfaceHoverBrush' Color='#292B31' />
-            <SolidColorBrush x:Key='MtSurfaceAltBrush' Color='#2E3037' />
-            <SolidColorBrush x:Key='MtBorderBrush' Color='#35373E' />
-            <SolidColorBrush x:Key='MtBorderStrongBrush' Color='#4A4D56' />
+            <SolidColorBrush x:Key='MtSurfaceBrush' Color='#B3212227' />
+            <SolidColorBrush x:Key='MtSurfaceHoverBrush' Color='#CC292B31' />
+            <SolidColorBrush x:Key='MtSurfaceAltBrush' Color='#992E3037' />
+            <SolidColorBrush x:Key='MtBorderBrush' Color='#2EFFFFFF' />
+            <SolidColorBrush x:Key='MtBorderStrongBrush' Color='#59FFFFFF' />
             <SolidColorBrush x:Key='MtTextPrimaryBrush' Color='#EEF0F4' />
             <SolidColorBrush x:Key='MtTextSecondaryBrush' Color='#9A9CA6' />
             <SolidColorBrush x:Key='MtTextTertiaryBrush' Color='#777A84' />
@@ -83,7 +83,7 @@ namespace WinUi3_Minecraft_Launcher
             <SolidColorBrush x:Key='MtPurpleTextBrush' Color='#C78AFF' />
             <SolidColorBrush x:Key='MtDangerBrush' Color='#FF5C5C' />
             <SolidColorBrush x:Key='MtWarnBrush' Color='#FFB020' />
-            <SolidColorBrush x:Key='MtChipBrush' Color='#2E3037' />
+            <SolidColorBrush x:Key='MtChipBrush' Color='#B32E3037' />
             <SolidColorBrush x:Key='MtNavActiveBrush' Color='#221BD96A' />
         </ResourceDictionary>
 

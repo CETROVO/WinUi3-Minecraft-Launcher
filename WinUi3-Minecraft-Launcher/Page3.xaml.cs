@@ -33,6 +33,7 @@ namespace WinUi3_Minecraft_Launcher
         // 更新下载相关
         private string _pendingUpdateUrl = "";
         private string _pendingUpdateTag = "";
+        private string? _downloadedInstallerPath;
         private string _pendingUpdateSha256 = "";          // asset 自带 digest（sha256:xxx）
         private string _pendingUpdateSha256Url = "";       // 退路：同版本挂的 .sha256 附属文件
         private bool _isDownloadingUpdate = false;
@@ -555,6 +556,10 @@ namespace WinUi3_Minecraft_Launcher
             DownloadUpdateButton.Visibility = Visibility.Collapsed;
             DownloadUpdateButton.IsEnabled = true;
             DownloadUpdateButton.Content = "下载更新";
+            InstallNowButton.Visibility = Visibility.Collapsed;
+            InstallNowButton.IsEnabled = false;
+            InstallNowButton.Content = "立即安装";
+            _downloadedInstallerPath = null;
             UpdateProgressBar.Visibility = Visibility.Collapsed;
             UpdateProgressBar.Value = 0;
             _pendingUpdateUrl = "";
@@ -907,6 +912,50 @@ namespace WinUi3_Minecraft_Launcher
         }
 
         /// <summary>
+        /// 立即安装已下载并通过 SHA256 校验的更新：拉起安装包并退出 WML。
+        /// 清空 PendingUpdatePath，避免主窗口 Closed 时再静默拉起一次安装器。
+        /// </summary>
+        private async void InstallNow_Click(object sender, RoutedEventArgs e)
+        {
+            var path = _downloadedInstallerPath ?? LauncherState.PendingUpdatePath;
+
+            if (string.IsNullOrEmpty(path) || !File.Exists(path))
+            {
+                UpdateStatusText.Text = "安装包不存在，请重新下载更新。";
+                InstallNowButton.IsEnabled = false;
+                InstallNowButton.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            InstallNowButton.IsEnabled = false;
+            InstallNowButton.Content = "正在启动安装…";
+
+            try
+            {
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = "cmd.exe",
+                    Arguments = $"/c start \"\" \"{path}\" /VERYSILENT /NORESTART",
+                    CreateNoWindow = true,
+                    UseShellExecute = false
+                });
+
+                // 防止 Closed 事件里用 PendingUpdatePath 再启动一遍
+                LauncherState.PendingUpdatePath = null;
+
+                await Task.Delay(600);
+                Microsoft.UI.Xaml.Application.Current.Exit();
+            }
+            catch (Exception ex)
+            {
+                InstallNowButton.IsEnabled = true;
+                InstallNowButton.Content = "立即安装";
+                UpdateStatusText.Text = $"启动安装失败：{ex.Message}";
+                LogService.Warn($"[Update] 立即安装失败：{ex}");
+            }
+        }
+
+        /// <summary>
         /// 流式下载更新包 → 落地前校验 SHA256 → 通过才算数。
         /// 校验值优先取 GitHub Release 附件自带的 digest，其次找同一版本挂的 .sha256 附属文件；
         /// 两者都没有时：手动模式先问一句，静默模式记日志放过（状态栏标注未校验）。
@@ -1044,6 +1093,12 @@ namespace WinUi3_Minecraft_Launcher
                 DownloadUpdateButton.Content = "已下载";
                 DownloadUpdateButton.IsEnabled = false;
                 DownloadUpdateButton.Visibility = Visibility.Visible;
+
+                // 安装包就绪：亮出“立即安装”，只有此刻才可点
+                _downloadedInstallerPath = savePath;
+                InstallNowButton.Content = "立即安装";
+                InstallNowButton.IsEnabled = true;
+                InstallNowButton.Visibility = Visibility.Visible;
             }
             catch (Exception ex)
             {

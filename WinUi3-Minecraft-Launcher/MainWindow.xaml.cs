@@ -51,6 +51,9 @@ namespace WinUi3_Minecraft_Launcher
 
             this.InitializeComponent();
 
+            // 游戏进程退出（含玩着玩着崩溃 / F3+C 手动崩溃）时自动分析；启动阶段崩溃由启动 catch 负责，对话框有去重
+            RunningInstanceService.Instance.InstanceExited += OnInstanceExitedForCrash;
+
             // 材质：云母（Mica）。Win11 22000+ 才有，老系统退到亚克力，再不行就纯色。
             // Mica 是窗口级材质，采的是桌面壁纸 —— 元素只要半透明就能透出它，
             // 不需要自己进合成器做模糊，所以滚动也不会整块变透明。
@@ -1281,6 +1284,23 @@ namespace WinUi3_Minecraft_Launcher
                 var process = await GameLauncher.LaunchAsync(LauncherState.CurrentMinecraftPath!, LauncherState.CurrentVersionName!, LauncherState.MaxRamMb, config, msg => { }, progress, token);
                 if (process == null) throw new Exception("构建游戏进程失败。");
 
+                // 登记为“正在运行的实例”：Page1 启动按钮据此显示单实例/下拉；进程退出自动移除
+                try
+                {
+                    // 版本隔离时 ApplyIsolation 已把 WorkingDirectory 改到 versions\<版本>，
+                    // 崩溃报告就在那下面；取不到才退回 .minecraft 根目录
+                    var workDir = !string.IsNullOrWhiteSpace(process.StartInfo.WorkingDirectory)
+                        ? process.StartInfo.WorkingDirectory
+                        : LauncherState.CurrentMinecraftPath;
+
+                    RunningInstanceService.Instance.Register(
+                        process,
+                        LauncherState.CurrentVersionName ?? "Minecraft",
+                        ChildKind.Game,
+                        workDir);
+                }
+                catch { }
+
                 // 进度条别急着收：等 Minecraft 窗口真的出现再关
                 LaunchProgressBar.IsIndeterminate = true;
                 ProgressTitleText.Text = "等待游戏窗口";
@@ -1341,6 +1361,26 @@ namespace WinUi3_Minecraft_Launcher
                 }
                 else
                 {
+                    var mcDir = LauncherState.CurrentMinecraftPath;
+                    var exitCode = CrashAnalyzer.TryParseExitCode(ex.Message);
+
+                    // 只有“像游戏崩溃”的异常才做分析；“请先选择版本”这类业务提示走原来的弹窗
+                    if (CrashAnalyzer.ShouldAnalyze(mcDir, ex.Message, exitCode))
+                    {
+                        // JVM 刚退出时 crash-report 可能还在落盘，稍等再读
+                        await Task.Delay(800);
+
+                        var diag = await Task.Run(() =>
+                            CrashAnalyzer.Analyze(mcDir, LauncherState.CurrentVersionName, exitCode, ex.Message));
+
+                        if (diag != null)
+                        {
+                            LogService.Warn($"崩溃分析命中 [{diag.RuleId}]：{diag.Title}");
+                            await ShowCrashDiagnosisAsync(diag);
+                            return;
+                        }
+                    }
+
                     await ShowMessageAsync("启动失败", $"{ex.Message}");
                 }
             }
@@ -1532,6 +1572,243 @@ namespace WinUi3_Minecraft_Launcher
             try { await dialog.ShowAsync(); } catch { }
         }
 
+        /// <summary>
+        /// PCL 风格崩溃分析窗：红色错误头 + “崩溃原因 / 解决建议”卡片 + 可折叠详情，
+        /// 主按钮执行对应动作（下载 Java / 打开报告 / 打开 mods 等），次按钮打开完整日志。
+        /// </summary>
+        private bool _crashDialogOpen;
+        private string? _lastCrashReportPath;
+        private DateTime _lastCrashReportTime = DateTime.MinValue;
+
+        /// <summary>运行中实例退出：等崩溃报告落盘后分析并弹窗。正常退出（code=0 且无新报告）不打扰。</summary>
+        private void OnInstanceExitedForCrash(RunningInstance inst, int exitCode)
+        {
+            try
+            {
+                DispatcherQueue.TryEnqueue(async () =>
+                {
+                    try
+                    {
+                        if (inst.Kind != ChildKind.Game || _crashDialogOpen) return;
+
+                        var mcDir = inst.WorkingDir;
+                        if (!CrashAnalyzer.ShouldAnalyze(mcDir, null, exitCode)) return;
+
+                        // JVM 退出后 crash-report 还要写一小会儿
+                        await Task.Delay(1200);
+
+                        var diag = await Task.Run(() =>
+                            CrashAnalyzer.Analyze(mcDir, inst.Title, exitCode, null));
+
+                        if (diag != null)
+                            await ShowCrashDiagnosisAsync(diag);
+                    }
+                    catch { }
+                });
+            }
+            catch { }
+        }
+
+        private async Task ShowCrashDiagnosisAsync(CrashDiagnosis diag)
+        {
+            // 启动 catch 与进程 Exited 可能同时命中同一份报告：对话框已开或 20 秒内同报告就不再弹
+            if (_crashDialogOpen) return;
+            if (!string.IsNullOrEmpty(diag.ReportPath)
+                && diag.ReportPath == _lastCrashReportPath
+                && DateTime.Now - _lastCrashReportTime < TimeSpan.FromSeconds(20))
+                return;
+
+            _crashDialogOpen = true;
+            _lastCrashReportPath = diag.ReportPath;
+            _lastCrashReportTime = DateTime.Now;
+
+            try
+            {
+                Brush Res(string key, string fallbackHex)
+                {
+                    try
+                    {
+                        if (Application.Current.Resources.TryGetValue(key, out var b) && b is Brush br)
+                            return br;
+                    }
+                    catch { }
+                    return new SolidColorBrush(new Windows.UI.Color
+                    {
+                        A = 0xFF,
+                        R = Convert.ToByte(fallbackHex[0..2], 16),
+                        G = Convert.ToByte(fallbackHex[2..4], 16),
+                        B = Convert.ToByte(fallbackHex[4..6], 16)
+                    });
+                }
+
+                var primaryText = Res("TextFillColorPrimaryBrush", "14161A");
+                var secondaryText = Res("TextFillColorSecondaryBrush", "6C6F79");
+                var cardBg = Res("LayerFillColorAltBrush", "F3F3F3");
+
+                // —— 头部：红圆白叉 + 大标题 + 版本副标题 ——
+                var iconCircle = new Border
+                {
+                    Width = 40,
+                    Height = 40,
+                    CornerRadius = new CornerRadius(20),
+                    Background = new SolidColorBrush(Microsoft.UI.ColorHelper.FromArgb(0xFF, 0xE8, 0x11, 0x23)),
+                    Child = new FontIcon
+                    {
+                        Glyph = "\uE783", // Cancel 叉
+                        FontSize = 20,
+                        Foreground = new SolidColorBrush(Microsoft.UI.Colors.White),
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Center
+                    }
+                };
+
+                var titleStack = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
+                titleStack.Children.Add(new TextBlock
+                {
+                    Text = "游戏崩溃了",
+                    FontSize = 20,
+                    FontWeight = Microsoft.UI.Text.FontWeights.Bold,
+                    Foreground = primaryText
+                });
+                titleStack.Children.Add(new TextBlock
+                {
+                    Text = LauncherState.CurrentVersionName ?? "未知版本",
+                    FontSize = 12,
+                    Foreground = secondaryText
+                });
+
+                var header = new Grid { ColumnSpacing = 12 };
+                header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                Grid.SetColumn(iconCircle, 0);
+                Grid.SetColumn(titleStack, 1);
+                header.Children.Add(iconCircle);
+                header.Children.Add(titleStack);
+
+                FrameworkElement MakeCard(string label, string body, bool bodySelectable = false)
+                {
+                    var sp = new StackPanel { Spacing = 6 };
+                    sp.Children.Add(new TextBlock
+                    {
+                        Text = label,
+                        FontSize = 12,
+                        FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                        Foreground = secondaryText
+                    });
+                    var tb = new TextBlock
+                    {
+                        Text = body,
+                        TextWrapping = TextWrapping.Wrap,
+                        LineHeight = 21,
+                        Foreground = primaryText,
+                        IsTextSelectionEnabled = bodySelectable
+                    };
+                    sp.Children.Add(tb);
+
+                    return new Border
+                    {
+                        Background = cardBg,
+                        CornerRadius = new CornerRadius(8),
+                        Padding = new Thickness(14, 11, 14, 11),
+                        Child = sp
+                    };
+                }
+
+                var bodyPanel = new StackPanel { Spacing = 10 };
+                bodyPanel.Children.Add(header);
+
+                // 崩溃原因
+                bodyPanel.Children.Add(MakeCard("崩溃原因", diag.Title));
+
+                // 解决建议
+                if (!string.IsNullOrWhiteSpace(diag.Suggestion))
+                    bodyPanel.Children.Add(MakeCard("解决建议", diag.Suggestion));
+
+                // 详情折叠：证据行 + 报告路径 + 打开报告按钮
+                var detailPanel = new StackPanel { Spacing = 8 };
+
+                if (!string.IsNullOrWhiteSpace(diag.Evidence))
+                {
+                    detailPanel.Children.Add(new TextBlock
+                    {
+                        Text = diag.Evidence,
+                        TextWrapping = TextWrapping.Wrap,
+                        FontFamily = new FontFamily("Consolas"),
+                        FontSize = 12,
+                        LineHeight = 17,
+                        IsTextSelectionEnabled = true,
+                        Foreground = secondaryText
+                    });
+                }
+
+                if (!string.IsNullOrEmpty(diag.ReportPath))
+                {
+                    detailPanel.Children.Add(new TextBlock
+                    {
+                        Text = diag.ReportPath,
+                        TextWrapping = TextWrapping.Wrap,
+                        FontSize = 11,
+                        IsTextSelectionEnabled = true,
+                        Foreground = secondaryText
+                    });
+
+                    var openReportBtn = new HyperlinkButton
+                    {
+                        Content = "打开完整崩溃报告",
+                        NavigateUri = null
+                    };
+                    openReportBtn.Click += (_, _) =>
+                        CrashAnalyzer.PerformAction(CrashActionKind.OpenReport, diag);
+                    detailPanel.Children.Add(openReportBtn);
+                }
+
+                if (detailPanel.Children.Count > 0)
+                {
+                    bodyPanel.Children.Add(new Expander
+                    {
+                        Header = "查看错误详情",
+                        Content = detailPanel,
+                        HorizontalAlignment = HorizontalAlignment.Stretch,
+                        IsExpanded = false
+                    });
+                }
+
+                var hasLog = !string.IsNullOrEmpty(diag.LogPath) && File.Exists(diag.LogPath);
+                var primaryIsLog = diag.PrimaryAction == CrashActionKind.OpenLog;
+
+                var dialog = new ContentDialog
+                {
+                    Content = new ScrollViewer
+                    {
+                        MaxHeight = 520,
+                        Content = bodyPanel,
+                        VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+                    },
+                    PrimaryButtonText = string.IsNullOrEmpty(diag.PrimaryButtonText) ? "打开崩溃报告" : diag.PrimaryButtonText,
+                    SecondaryButtonText = (hasLog && !primaryIsLog) ? "打开游戏日志" : "",
+                    CloseButtonText = "关闭",
+                    DefaultButton = ContentDialogButton.Primary,
+                    XamlRoot = (this.Content as FrameworkElement)?.XamlRoot
+                };
+
+                var result = await dialog.ShowAsync();
+
+                if (result == ContentDialogResult.Primary)
+                    CrashAnalyzer.PerformAction(diag.PrimaryAction, diag);
+                else if (result == ContentDialogResult.Secondary && hasLog)
+                    CrashAnalyzer.PerformAction(CrashActionKind.OpenLog, diag);
+            }
+            catch (Exception ex)
+            {
+                LogService.Error("崩溃分析对话框显示失败", ex);
+                await ShowMessageAsync(diag.Title, diag.Suggestion);
+            }
+            finally
+            {
+                _crashDialogOpen = false;
+            }
+        }
+
         // ================= 个性化：Windows 内置强调色 =================
         // 索引 0 = 跟随系统；1~9 = Windows 主题色板里的内置色
         public static readonly string[] ThemeColorNames =
@@ -1589,13 +1866,13 @@ namespace WinUi3_Minecraft_Launcher
 
                 // Mica/Acrylic 只跟系统主题走，XAML 切浅色它们不会跟着变浅，
                 // 结果就是「文字变黑、底还是深灰」。所以固定浅/深时自己压一层底色。
-                // 用 90% 不透明而不是全实色：Mica 还能隐约透上来，不至于变成一块死板。
+                // alpha 降到 40%：窗口级 Mica 能明显透出来，卡片自身再用 70% 底色保证可读性。
                 if (root is Panel panel)
                 {
                     panel.Background = mode switch
                     {
-                        1 => new SolidColorBrush(Color.FromArgb(0xE6, 0xF3, 0xF3, 0xF3)),
-                        2 => new SolidColorBrush(Color.FromArgb(0xE6, 0x20, 0x20, 0x20)),
+                        1 => new SolidColorBrush(Color.FromArgb(0x66, 0xF3, 0xF3, 0xF3)),
+                        2 => new SolidColorBrush(Color.FromArgb(0x66, 0x20, 0x20, 0x20)),
                         _ => null
                     };
                 }
